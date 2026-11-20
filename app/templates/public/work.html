@@ -60,7 +60,7 @@
             Select any organization to explore documentary films, fieldwork, and media produced with them.
           </p>
         </div>
-        <button class="org-filter-btn active" data-org="all" id="org-filter-all" type="button">
+        <button class="org-filter-btn active" data-org="all" id="org-filter-all" type="button" role="tab" aria-selected="true">
           All Organizations ({{ projects|length }})
         </button>
       </div>
@@ -68,7 +68,7 @@
       <div class="work-org-grid" role="tablist" aria-label="Filter by Organization Worked With">
         {% if organizations %}
           {% for org_key, org in organizations.items() %}
-            <button class="work-org-pill" data-org="{{ org_key }}" type="button" title="Filter work done with {{ org.name }}">
+            <button class="work-org-pill" data-org="{{ org_key }}" role="tab" aria-selected="false" type="button" title="Filter work done with {{ org.name }}">
               <span class="work-org-logo-wrap">
                 <img src="{{ org.logo_url if org.logo_url else url_for('static', filename=org.logo_static) }}"
                      alt="{{ org.name }}"
@@ -369,43 +369,49 @@
           </div>
         </template>
       {% endfor %}
-
-      <!-- Informative Empty State When a Filtered Organization Has No Published Work Yet -->
-      <div id="org-empty-state" class="org-empty-callout" style="display: none;">
-        <div class="org-empty-logo-box">
-          <img id="org-empty-logo" src="" alt="Organization Logo">
-        </div>
-        <h3 id="org-empty-title" style="font-size: 22px; font-weight: 700; color: var(--color-text-main); margin-bottom: 8px;">
-          Work Done with this Organization
-        </h3>
-        <p id="org-empty-desc" style="font-size: 15px; color: var(--color-text-muted); line-height: 1.6; margin-bottom: 24px; max-width: 580px; margin-left: auto; margin-right: auto;">
-          Documentary films, fieldwork photography, and research productions created with this organization are currently being prepared for online showcase.
-        </p>
-        <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-          <a href="{{ url_for('contact.index') }}" class="btn-stitch-primary" style="padding: 12px 28px; font-size: 13px; text-decoration: none;">
-            Inquire About This Collaboration &rarr;
-          </a>
-          <button class="org-filter-btn" id="org-empty-reset-btn" type="button" style="padding: 10px 22px; font-size: 13px; cursor: pointer;">
-            View All Work
-          </button>
-        </div>
-      </div>
     {% else %}
-      <div style="background: #ffffff; padding: 64px 32px; border-radius: var(--radius-lg); border: 1px solid var(--color-border); text-align: center; max-width: 600px; margin: 40px auto; box-shadow: var(--shadow-subtle);">
-        <div style="width: 56px; height: 56px; border-radius: 50%; background: rgba(23, 122, 61, 0.08); color: var(--color-primary); display: flex; align-items: center; justify-content: center; margin: 0 auto 20px;">
-          <span class="material-symbols-outlined" style="font-size: 28px;">movie</span>
+      <!-- Global Empty State When No Projects Are Published Yet -->
+      <div id="global-empty-state" class="org-empty-callout">
+        <div style="width: 48px; height: 48px; border-radius: 50%; background: rgba(23, 122, 61, 0.08); color: var(--color-primary); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+          <span class="material-symbols-outlined" style="font-size: 24px;">movie</span>
         </div>
-        <h2 style="font-size: 22px; font-weight: 700; color: var(--color-primary-dark); margin-bottom: 8px;">
-          Documentary Showcase Underway
-        </h2>
-        <p style="font-size: 15px; color: var(--color-text-muted); line-height: 1.6; margin-bottom: 24px;">
-          Our portfolio case studies and documentary productions are currently being organized for publication.
+        <span class="inline-badge" style="background: rgba(23, 122, 61, 0.08); color: var(--color-primary); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 12px;">
+          OUR WORK
+        </span>
+        <h3 style="font-family: var(--font-display); font-size: clamp(22px, 3vw, 26px); font-weight: 700; color: var(--color-text-main); margin-bottom: 12px;">
+          Our portfolio is taking shape
+        </h3>
+        <p style="font-size: 15px; color: var(--color-text-muted); line-height: 1.6; margin-bottom: 28px; max-width: 540px; margin-left: auto; margin-right: auto;">
+          Selected documentary films, fieldwork photography, research productions, and strategic media work will be showcased here.
         </p>
-        <a href="{{ url_for('contact.index') }}" class="btn-stitch-primary" style="padding: 12px 28px; font-size: 13px;">
-          Contact Us for Production Samples
-        </a>
+        <div style="display: flex; gap: 14px; justify-content: center; align-items: center; flex-wrap: wrap;">
+          <a href="{{ url_for('contact.index') }}" class="btn-stitch-primary" style="padding: 12px 28px; font-size: 13px; text-decoration: none;">
+            PARTNER WITH US &rarr;
+          </a>
+        </div>
       </div>
     {% endif %}
+
+    <!-- Organization-Specific Empty State (shown when an organization filter has no matching published projects) -->
+    <div id="org-empty-state" class="org-empty-callout" style="display: none;">
+      <div class="org-empty-logo-box">
+        <img id="org-empty-logo" src="" alt="Organization Logo">
+      </div>
+      <h3 id="org-empty-title" style="font-family: var(--font-display); font-size: clamp(22px, 3vw, 26px); font-weight: 700; color: var(--color-text-main); margin-bottom: 12px;">
+        Work Done with this Organization
+      </h3>
+      <p id="org-empty-desc" style="font-size: 15px; color: var(--color-text-muted); line-height: 1.6; margin-bottom: 28px; max-width: 540px; margin-left: auto; margin-right: auto;">
+        Documentary films, fieldwork photography, and research productions created with this organization will be showcased here.
+      </p>
+      <div style="display: flex; gap: 14px; justify-content: center; align-items: center; flex-wrap: wrap;">
+        <a href="{{ url_for('contact.index') }}" class="btn-stitch-primary" style="padding: 12px 28px; font-size: 13px; text-decoration: none;">
+          INQUIRE ABOUT THIS COLLABORATION &rarr;
+        </a>
+        <button class="btn-stitch-outline" id="org-empty-reset-btn" type="button" style="padding: 11px 22px; font-size: 13px; cursor: pointer;">
+          View All Work
+        </button>
+      </div>
+    </div>
 
   </div>
 </section>

@@ -320,6 +320,102 @@ def test_work_page_modal_and_media_lightbox(client, db_session):
     assert f"/projects/{project.slug}" not in html
 
 
+def test_work_page_empty_states_global_and_organization_specific(client, db_session):
+    """Verify Our Work global empty state and dynamic organization empty-state card."""
+    # 1. When there are zero published projects in the database:
+    res = client.get("/work")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+
+    # Global empty state must be rendered
+    assert 'id="global-empty-state"' in html
+    assert "OUR WORK" in html
+    assert "Our portfolio is taking shape" in html
+    assert "Selected documentary films, fieldwork photography, research productions, and strategic media work will be showcased here." in html
+    assert "PARTNER WITH US" in html
+    assert "/contact" in html
+
+    # Organization-specific empty state markup must also be present in the DOM
+    assert 'id="org-empty-state"' in html
+    assert 'id="org-empty-logo"' in html
+    assert 'id="org-empty-title"' in html
+    assert "Documentary films, fieldwork photography, and research productions created with this organization will be showcased here." in html
+    assert "INQUIRE ABOUT THIS COLLABORATION" in html
+    assert "View All Work" in html
+    assert 'id="org-empty-reset-btn"' in html
+
+    # Organization filter pills must be rendered with logos and names
+    assert "work-org-pill" in html
+    assert "International Alert" in html
+    assert "Mercy Corps" in html
+
+    # 2. When a published project exists:
+    cat = PortfolioCategory(name="Field Research", slug="field-research", display_order=0, is_active=True)
+    db_session.add(cat)
+    db_session.commit()
+
+    proj = PortfolioProject(
+        title="Grassroots Conflict Resolution",
+        slug="grassroots-conflict-resolution",
+        summary="Documenting community-level dialogue in Plateau State.",
+        description="Comprehensive case study and broadcast documentary.",
+        category_id=cat.id,
+        client_name="Mercy Corps",
+        status="published",
+        display_order=0,
+    )
+    db_session.add(proj)
+    db_session.commit()
+
+    res2 = client.get("/work")
+    assert res2.status_code == 200
+    html2 = res2.get_data(as_text=True)
+
+    # Published project card renders normally
+    assert "Grassroots Conflict Resolution" in html2
+    assert "portfolio-card" in html2
+    # Global empty state is not rendered when projects exist
+    assert 'id="global-empty-state"' not in html2
+    # Organization-specific empty state markup remains present for client-side filtering
+    assert 'id="org-empty-state"' in html2
+    assert "View All Work" in html2
+    assert "INQUIRE ABOUT THIS COLLABORATION" in html2
+
+
+def test_work_page_organization_filter_active_state_markup_and_accessibility(client):
+    """Verify Our Work organization filter markup, initial active state, and accessibility attributes."""
+    res = client.get("/work")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+
+    # 1. "All Organizations" button is active by default with accessible tab roles
+    assert 'id="org-filter-all"' in html
+    assert 'class="org-filter-btn active"' in html
+    assert 'role="tab"' in html
+    assert 'aria-selected="true"' in html
+
+    # 2. Organization pills are present and initially inactive (aria-selected="false")
+    assert 'class="work-org-pill"' in html
+    assert 'data-org="giz"' in html
+    assert 'data-org="mercy-corps"' in html
+    assert 'data-org="international-alert"' in html
+    assert 'aria-selected="false"' in html
+
+    # 3. CSS contains required active styles (green emerald background and bright green focus/active ring)
+    with open("app/static/css/main.css", "r", encoding="utf-8") as f:
+        css = f.read()
+    assert ".work-org-pill.active" in css
+    assert "outline: 2px solid var(--color-accent);" in css
+    assert ".org-filter-btn.active" in css
+
+    # 4. JS contains robust setOrgActive controller handling click, toggle, query params, and zero-project states
+    with open("app/static/js/main.js", "r", encoding="utf-8") as f:
+        js = f.read()
+    assert "function setOrgActive(" in js
+    assert "targetOrgParam.trim().toLowerCase()" in js
+    assert "p.classList.toggle('active', isMatch);" in js
+
+
 def test_no_individual_project_detail_routes(client, db_session):
     """Individual project detail routes are explicitly out of scope (PRD Section 5 / ADR-009)."""
     cat = PortfolioCategory(name="Advocacy", slug="advocacy", is_active=True)

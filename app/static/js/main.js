@@ -168,15 +168,38 @@ function initPortfolioFilter() {
   const allOrgBtn = document.getElementById('org-filter-all');
   const portfolioCards = document.querySelectorAll('.portfolio-card');
   const emptyState = document.getElementById('org-empty-state');
+  const globalEmptyState = document.getElementById('global-empty-state');
   const emptyLogo = document.getElementById('org-empty-logo');
   const emptyTitle = document.getElementById('org-empty-title');
   const emptyResetBtn = document.getElementById('org-empty-reset-btn');
   const countDisplay = document.getElementById('visible-projects-count');
 
-  if (!portfolioCards.length) return;
-
   let activeCategory = 'all';
   let activeOrg = 'all';
+
+  function setOrgActive(orgSlug) {
+    activeOrg = orgSlug;
+    if (orgSlug === 'all') {
+      orgPills.forEach((p) => {
+        p.classList.remove('active');
+        p.setAttribute('aria-selected', 'false');
+      });
+      if (allOrgBtn) {
+        allOrgBtn.classList.add('active');
+        allOrgBtn.setAttribute('aria-selected', 'true');
+      }
+    } else {
+      orgPills.forEach((p) => {
+        const isMatch = (p.getAttribute('data-org') === orgSlug);
+        p.classList.toggle('active', isMatch);
+        p.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      });
+      if (allOrgBtn) {
+        allOrgBtn.classList.remove('active');
+        allOrgBtn.setAttribute('aria-selected', 'false');
+      }
+    }
+  }
 
   function applyFilters(shouldScroll = false) {
     let visibleCount = 0;
@@ -198,27 +221,45 @@ function initPortfolioFilter() {
     });
 
     if (countDisplay) {
-      countDisplay.textContent = `${visibleCount} Project${visibleCount === 1 ? '' : 's'} Shown`;
+      if (portfolioCards.length === 0 && activeOrg === 'all') {
+        countDisplay.textContent = '0 Published Projects';
+      } else {
+        countDisplay.textContent = `${visibleCount} Project${visibleCount === 1 ? '' : 's'} Shown`;
+      }
     }
 
-    // Handle empty state for filtered organization
-    if (emptyState) {
-      if (visibleCount === 0 && activeOrg !== 'all') {
-        const activePill = document.querySelector(`.work-org-pill[data-org="${activeOrg}"]`);
-        const orgImg = activePill ? activePill.querySelector('img') : null;
-        const orgName = activePill ? activePill.querySelector('.work-org-name').textContent : activeOrg;
+    // Handle empty state for filtered organization vs global empty state
+    if (activeOrg !== 'all') {
+      if (visibleCount === 0) {
+        if (globalEmptyState) globalEmptyState.style.display = 'none';
+        if (emptyState) {
+          const activePill = document.querySelector(`.work-org-pill[data-org="${activeOrg}"]`);
+          const orgImg = activePill ? activePill.querySelector('img') : null;
+          const orgName = activePill ? activePill.querySelector('.work-org-name').textContent.trim() : activeOrg;
 
-        if (emptyLogo && orgImg) {
-          emptyLogo.src = orgImg.src;
-          emptyLogo.alt = orgImg.alt;
+          if (emptyLogo && orgImg) {
+            emptyLogo.src = orgImg.src;
+            emptyLogo.alt = orgImg.alt ? `${orgImg.alt} logo` : `${orgName} logo`;
+          }
+          if (emptyTitle) {
+            emptyTitle.textContent = `Work Done with ${orgName}`;
+          }
+          emptyState.style.display = 'block';
+          emptyState.style.animation = 'fadeIn 0.35s ease';
         }
-        if (emptyTitle) {
-          emptyTitle.textContent = `Work Done with ${orgName}`;
-        }
-        emptyState.style.display = 'block';
-        emptyState.style.animation = 'fadeIn 0.35s ease';
       } else {
-        emptyState.style.display = 'none';
+        if (emptyState) emptyState.style.display = 'none';
+        if (globalEmptyState) globalEmptyState.style.display = 'none';
+      }
+    } else {
+      if (emptyState) emptyState.style.display = 'none';
+      if (globalEmptyState) {
+        if (portfolioCards.length === 0) {
+          globalEmptyState.style.display = 'block';
+          globalEmptyState.style.animation = 'fadeIn 0.35s ease';
+        } else {
+          globalEmptyState.style.display = 'none';
+        }
       }
     }
 
@@ -233,8 +274,12 @@ function initPortfolioFilter() {
   // Category filter handlers
   categoryButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      categoryButtons.forEach((b) => b.classList.remove('active'));
+      categoryButtons.forEach((b) => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
       btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
       activeCategory = btn.getAttribute('data-category') || 'all';
       applyFilters();
     });
@@ -245,15 +290,10 @@ function initPortfolioFilter() {
     pill.addEventListener('click', () => {
       const selectedOrg = pill.getAttribute('data-org');
       if (activeOrg === selectedOrg) {
-        // Toggle off if already active
-        activeOrg = 'all';
-        pill.classList.remove('active');
-        if (allOrgBtn) allOrgBtn.classList.add('active');
+        // Toggle off if already active -> restore All Organizations
+        setOrgActive('all');
       } else {
-        activeOrg = selectedOrg;
-        orgPills.forEach((p) => p.classList.remove('active'));
-        if (allOrgBtn) allOrgBtn.classList.remove('active');
-        pill.classList.add('active');
+        setOrgActive(selectedOrg);
       }
       applyFilters();
     });
@@ -261,37 +301,42 @@ function initPortfolioFilter() {
 
   if (allOrgBtn) {
     allOrgBtn.addEventListener('click', () => {
-      activeOrg = 'all';
-      orgPills.forEach((p) => p.classList.remove('active'));
-      allOrgBtn.classList.add('active');
+      setOrgActive('all');
       applyFilters();
     });
   }
 
   if (emptyResetBtn) {
     emptyResetBtn.addEventListener('click', () => {
-      activeOrg = 'all';
+      setOrgActive('all');
       activeCategory = 'all';
-      orgPills.forEach((p) => p.classList.remove('active'));
-      categoryButtons.forEach((b) => b.classList.remove('active'));
+      categoryButtons.forEach((b) => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
       const catAll = document.querySelector('.filter-btn[data-category="all"]');
-      if (catAll) catAll.classList.add('active');
-      if (allOrgBtn) allOrgBtn.classList.add('active');
+      if (catAll) {
+        catAll.classList.add('active');
+        catAll.setAttribute('aria-selected', 'true');
+      }
       applyFilters();
     });
   }
 
-  // Check URL query parameters (e.g. /work?org=mercy-corps or /work?partner=mercy-corps)
+  // Check URL query parameters (e.g. /work?org=giz or /work?partner=mercy-corps)
   const urlParams = new URLSearchParams(window.location.search);
-  const targetOrg = urlParams.get('org') || urlParams.get('partner');
-  if (targetOrg) {
-    const matchingPill = document.querySelector(`.work-org-pill[data-org="${targetOrg}"]`);
-    if (matchingPill) {
-      activeOrg = targetOrg;
-      orgPills.forEach((p) => p.classList.remove('active'));
-      if (allOrgBtn) allOrgBtn.classList.remove('active');
-      matchingPill.classList.add('active');
-      setTimeout(() => applyFilters(true), 200);
+  const targetOrgParam = urlParams.get('org') || urlParams.get('partner');
+  if (targetOrgParam) {
+    const normalizedOrg = targetOrgParam.trim().toLowerCase();
+    if (normalizedOrg === 'all') {
+      setOrgActive('all');
+      applyFilters();
+    } else {
+      const matchingPill = document.querySelector(`.work-org-pill[data-org="${normalizedOrg}"]`);
+      if (matchingPill) {
+        setOrgActive(normalizedOrg);
+        setTimeout(() => applyFilters(true), 100);
+      }
     }
   }
 }
