@@ -717,12 +717,20 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.2s ease;
+  cursor: pointer;
+  outline: none;
 }
 
 .portfolio-card:hover {
   transform: translateY(-6px);
   box-shadow: var(--shadow-ambient);
+  border-color: rgba(23, 122, 61, 0.35);
+}
+
+.portfolio-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
 }
 
 .portfolio-card-media {
@@ -756,6 +764,31 @@ h1, h2, h3, h4, h5, h6 {
   border: 0;
 }
 
+.portfolio-card-media-badges {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+
+.media-indicator-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(17, 24, 39, 0.78);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  line-height: 1;
+}
+
 .portfolio-card-body {
   padding: 24px;
   flex: 1;
@@ -768,6 +801,427 @@ h1, h2, h3, h4, h5, h6 {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 10px;
+}
+
+.portfolio-card-action-bar {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid rgba(229, 226, 225, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.portfolio-card-action-btn {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.portfolio-card:hover .portfolio-card-action-btn {
+  color: var(--color-primary-dark);
+  transform: translateX(2px);
+}
+
+/* ==========================================================================
+   Project Detail Lightbox Modal (Same-Page Modal for /work)
+   ========================================================================== */
+.project-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.project-modal-backdrop.active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.project-modal-dialog {
+  background: #ffffff;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+  width: 100%;
+  max-width: 860px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  animation: modalSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalSlideUp {
+  from {
+    transform: translateY(16px) scale(0.98);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.project-modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(243, 244, 246, 0.95);
+  border: 1px solid rgba(209, 213, 219, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #374151;
+  cursor: pointer;
+  z-index: 20;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.project-modal-close:hover {
+  background: #e5e7eb;
+  color: #111827;
+  transform: scale(1.06);
+}
+
+.project-modal-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 32px;
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .project-modal-backdrop {
+    padding: 12px;
+  }
+  .project-modal-content {
+    padding: 24px 18px;
+  }
+  .project-modal-close {
+    top: 12px;
+    right: 12px;
+    width: 34px;
+    height: 34px;
+  }
+}
+
+.project-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-right: 48px; /* Leave breathing room for the close button */
+}
+
+.project-modal-org-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.project-modal-org-strip .project-org-logo-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px;
+}
+
+.project-modal-org-strip .project-org-logo-badge img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.project-modal-title {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 3.5vw, 30px);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  line-height: 1.25;
+  margin: 0 0 16px;
+}
+
+.project-modal-summary-lead {
+  background: rgba(23, 122, 61, 0.05);
+  border-left: 4px solid var(--color-accent);
+  padding: 14px 18px;
+  border-radius: 0 8px 8px 0;
+  margin-bottom: 24px;
+  font-size: 15px;
+  color: var(--color-text-main);
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.project-modal-summary-lead p {
+  margin: 0;
+}
+
+.project-modal-section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(229, 226, 225, 0.8);
+}
+
+.project-modal-section-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.project-modal-section-title .material-symbols-outlined {
+  color: var(--color-primary);
+  font-size: 20px;
+}
+
+.project-modal-description-content {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--color-text-main);
+  white-space: pre-line;
+}
+
+/* Videos in Modal */
+.project-modal-videos-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+.project-modal-video-card {
+  background: #f8fafc;
+  border-radius: var(--radius-md);
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+}
+
+.project-modal-video-embed {
+  position: relative;
+  width: 100%;
+  padding-bottom: 56.25%; /* 16:9 Aspect Ratio */
+  background: #000000;
+}
+
+.project-modal-video-embed iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.project-modal-video-info {
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.project-modal-video-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text-main);
+  margin: 0;
+}
+
+.youtube-fallback-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: #dc2626;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 0.15s ease;
+}
+
+.youtube-fallback-link:hover {
+  color: #991b1b;
+  text-decoration: underline;
+}
+
+/* Photo Gallery in Modal */
+.project-gallery-single {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+}
+
+.project-gallery-frame {
+  position: relative;
+  width: 100%;
+  max-height: 480px;
+  background: #0b0f19;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.project-gallery-frame img {
+  max-width: 100%;
+  max-height: 480px;
+  object-fit: contain;
+  display: block;
+  cursor: zoom-in;
+}
+
+.project-gallery-caption {
+  padding: 10px 14px;
+  background: #f8fafc;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  border-top: 1px solid #e2e8f0;
+  margin: 0;
+}
+
+.project-gallery-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.project-gallery-featured-wrap {
+  position: relative;
+  background: #0b0f19;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+}
+
+.project-gallery-featured-img {
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  background: #0b0f19;
+  display: block;
+  cursor: zoom-in;
+  transition: opacity 0.2s ease;
+}
+
+.project-gallery-thumbnails {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  scrollbar-width: thin;
+}
+
+.project-gallery-thumb {
+  flex: 0 0 80px;
+  height: 60px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  padding: 0;
+  background: #000;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.project-gallery-thumb:hover {
+  transform: translateY(-2px);
+  border-color: rgba(23, 122, 61, 0.4);
+}
+
+.project-gallery-thumb.active {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(23, 122, 61, 0.2);
+}
+
+.project-gallery-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.project-modal-footer {
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(229, 226, 225, 0.8);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* Image Zoom Lightbox Overlay */
+.image-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.92);
+  z-index: 10010;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.image-lightbox-img {
+  max-width: 95vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+}
+
+.image-lightbox-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  font-size: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.image-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 /* ==========================================================================

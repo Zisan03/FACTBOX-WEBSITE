@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Our Work — Fact Box Consult Portfolio{% endblock %}
+{% block title %}Our Work &mdash; Fact Box Consult Portfolio{% endblock %}
 {% block meta_description %}Explore Fact Box Consult's portfolio of documentary productions, research-backed media, photography, and strategic advocacy initiatives.{% endblock %}
 
 {% block content %}
@@ -45,7 +45,7 @@
      ========================================================================== -->
 <section style="padding: 72px 0 100px; background: var(--color-surface);" id="portfolio-section">
   <div class="container">
-    
+
     <!-- Organizations We Have Worked With Showcase Filter Bar -->
     <div class="work-org-filter-section">
       <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin-bottom: 20px;">
@@ -70,8 +70,8 @@
           {% for org_key, org in organizations.items() %}
             <button class="work-org-pill" data-org="{{ org_key }}" type="button" title="Filter work done with {{ org.name }}">
               <span class="work-org-logo-wrap">
-                <img src="{{ org.logo_url if org.logo_url else url_for('static', filename=org.logo_static) }}" 
-                     alt="{{ org.name }}" 
+                <img src="{{ org.logo_url if org.logo_url else url_for('static', filename=org.logo_static) }}"
+                     alt="{{ org.name }}"
                      loading="lazy"
                      onerror="this.onerror=null; this.src='/static/img/factbox_logo.png';">
               </span>
@@ -96,7 +96,7 @@
           {% endfor %}
         {% endif %}
       </div>
-      
+
       <span style="font-size: 13px; font-weight: 600; color: var(--color-text-muted);" id="visible-projects-count">
         {{ projects|length }} Published Project{% if projects|length != 1 %}s{% endif %}
       </span>
@@ -106,20 +106,19 @@
     {% if projects %}
       <div class="portfolio-grid" id="portfolio-grid">
         {% for p in projects %}
-          <article class="portfolio-card" data-category="{{ p.category.slug if p.category else 'general' }}" data-org="{{ p.org_slug }}">
-            <!-- Media Container: YouTube Embed or Cloudinary Image -->
+          <article class="portfolio-card"
+                   data-category="{{ p.category.slug if p.category else 'general' }}"
+                   data-org="{{ p.org_slug }}"
+                   data-project-id="{{ p.id }}"
+                   role="button"
+                   tabindex="0"
+                   aria-haspopup="dialog"
+                   aria-label="View case study: {{ p.title }}">
+            <!-- Media Container: Project Image Preview or Safe Fallback (No Video Embed on Card) -->
             <div class="portfolio-card-media">
-              {% if p.videos %}
-                <iframe 
-                  src="{{ get_youtube_embed_url(p.videos[0].youtube_video_id) }}" 
-                  title="{{ p.videos[0].title or p.title }}"
-                  loading="lazy" 
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                  allowfullscreen>
-                </iframe>
-              {% elif p.images %}
-                <img src="{{ p.images[0].secure_url }}" 
-                     alt="{{ p.images[0].alt_text }}" 
+              {% if p.active_images %}
+                <img src="{{ p.active_images[0].secure_url }}"
+                     alt="{{ p.active_images[0].alt_text }}"
                      loading="lazy"
                      onerror="this.onerror=null; this.src='/static/img/hero_fallback.jpg';">
               {% else %}
@@ -127,6 +126,22 @@
                   Fact Box Documentary
                 </div>
               {% endif %}
+
+              <!-- Media Badges: Video indicator & Photo count -->
+              <div class="portfolio-card-media-badges">
+                {% if p.active_videos %}
+                  <span class="media-indicator-pill" title="{{ p.active_videos|length }} Video production{% if p.active_videos|length != 1 %}s{% endif %}">
+                    <span class="material-symbols-outlined" style="font-size: 14px;" aria-hidden="true">smart_display</span>
+                    <span>Video</span>
+                  </span>
+                {% endif %}
+                {% if p.active_images|length > 1 %}
+                  <span class="media-indicator-pill" title="{{ p.active_images|length }} Photographs">
+                    <span class="material-symbols-outlined" style="font-size: 14px;" aria-hidden="true">photo_library</span>
+                    <span>{{ p.active_images|length }}</span>
+                  </span>
+                {% endif %}
+              </div>
             </div>
 
             <!-- Card Body Content -->
@@ -135,7 +150,7 @@
               {% if p.matched_org %}
                 <div class="project-org-badge-strip">
                   <div class="project-org-logo-badge">
-                    <img src="{{ p.matched_org.logo_url if p.matched_org.logo_url else url_for('static', filename=p.matched_org.logo_static) }}" 
+                    <img src="{{ p.matched_org.logo_url if p.matched_org.logo_url else url_for('static', filename=p.matched_org.logo_static) }}"
                          alt="{{ p.matched_org.name }}"
                          onerror="this.onerror=null; this.src='/static/img/factbox_logo.png';">
                   </div>
@@ -172,15 +187,188 @@
                 {{ p.summary }}
               </p>
 
-              {% if p.client_name %}
-                <div style="font-size: 12px; color: var(--color-text-muted); border-top: 1px solid #f3f4f6; padding-top: 10px; margin-top: auto;">
-                  Organization: <strong>{{ p.client_name }}</strong>
-                </div>
-              {% endif %}
+              <div class="portfolio-card-action-bar">
+                {% if p.client_name %}
+                  <div style="font-size: 12px; color: var(--color-text-muted);">
+                    Org: <strong>{{ p.client_name }}</strong>
+                  </div>
+                {% else %}
+                  <div></div>
+                {% endif %}
+                <span class="portfolio-card-action-btn">
+                  Explore Case Study &rarr;
+                </span>
+              </div>
             </div>
           </article>
         {% endfor %}
       </div>
+
+      <!-- Project Modal Templates (Server-rendered per published project) -->
+      {% for p in projects %}
+        <template id="project-modal-tmpl-{{ p.id }}">
+          <div class="project-modal-inner">
+            <!-- Organization & Meta Header -->
+            <div class="project-modal-header">
+              <div class="project-modal-org-strip">
+                {% if p.matched_org %}
+                  <div class="project-org-logo-badge" style="width: 38px; height: 38px;">
+                    <img src="{{ p.matched_org.logo_url if p.matched_org.logo_url else url_for('static', filename=p.matched_org.logo_static) }}"
+                         alt="{{ p.matched_org.name }}"
+                         onerror="this.onerror=null; this.src='/static/img/factbox_logo.png';">
+                  </div>
+                {% endif %}
+                <div>
+                  <span class="project-org-label">Work Done With</span>
+                  <strong class="project-modal-org-name">{{ p.client_name or 'Fact Box Consult' }}</strong>
+                </div>
+              </div>
+              <div class="project-modal-tags">
+                <span class="inline-badge" style="background: rgba(23, 122, 61, 0.08); color: var(--color-primary); font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 10px; border-radius: 9999px;">
+                  {{ p.category.name if p.category else 'Case Study' }}
+                </span>
+                {% if p.project_date %}
+                  <span class="project-modal-date" style="font-size: 13px; color: var(--color-text-muted); font-weight: 600;">
+                    {{ p.project_date.strftime('%B %Y') }}
+                  </span>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Project Title -->
+            <h2 class="project-modal-title" id="modal-project-title-{{ p.id }}">{{ p.title }}</h2>
+
+            <!-- Short Summary Lead -->
+            {% if p.summary %}
+              <div class="project-modal-summary-lead">
+                <p>{{ p.summary }}</p>
+              </div>
+            {% endif %}
+
+            <!-- Active YouTube Videos Section -->
+            {% if p.active_videos %}
+              <div class="project-modal-section">
+                <h3 class="project-modal-section-title">
+                  <span class="material-symbols-outlined" aria-hidden="true">smart_display</span>
+                  Video Productions ({{ p.active_videos|length }})
+                </h3>
+                <div class="project-modal-videos-grid">
+                  {% for vid in p.active_videos %}
+                    <div class="project-modal-video-card">
+                      <div class="project-modal-video-embed">
+                        <iframe
+                          src="{{ get_youtube_embed_url(vid.youtube_video_id) }}"
+                          title="{{ vid.title or p.title }}"
+                          loading="lazy"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowfullscreen>
+                        </iframe>
+                      </div>
+                      <div class="project-modal-video-info">
+                        {% if vid.title %}
+                          <h4 class="project-modal-video-name">{{ vid.title }}</h4>
+                        {% else %}
+                          <h4 class="project-modal-video-name">Documentary Video #{{ loop.index }}</h4>
+                        {% endif %}
+                        <a href="https://www.youtube.com/watch?v={{ vid.youtube_video_id }}"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           class="youtube-fallback-link"
+                           title="Watch on YouTube">
+                          <span class="material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">open_in_new</span>
+                          Watch on YouTube
+                        </a>
+                      </div>
+                    </div>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+
+            <!-- Active Project Images Gallery Section -->
+            {% if p.active_images %}
+              <div class="project-modal-section">
+                <h3 class="project-modal-section-title">
+                  <span class="material-symbols-outlined" aria-hidden="true">photo_library</span>
+                  Fieldwork Photography ({{ p.active_images|length }})
+                </h3>
+
+                {% if p.active_images|length == 1 %}
+                  <div class="project-gallery-single">
+                    <div class="project-gallery-frame">
+                      <img src="{{ p.active_images[0].secure_url }}"
+                           alt="{{ p.active_images[0].alt_text }}"
+                           loading="lazy"
+                           class="project-gallery-lightbox-trigger"
+                           data-full-src="{{ p.active_images[0].secure_url }}"
+                           data-alt="{{ p.active_images[0].alt_text }}"
+                           title="Click to enlarge">
+                    </div>
+                    {% if p.active_images[0].caption or p.active_images[0].alt_text %}
+                      <p class="project-gallery-caption">
+                        {{ p.active_images[0].caption or p.active_images[0].alt_text }}
+                      </p>
+                    {% endif %}
+                  </div>
+                {% else %}
+                  <div class="project-gallery-viewer">
+                    <div class="project-gallery-featured-wrap">
+                      <img src="{{ p.active_images[0].secure_url }}"
+                           alt="{{ p.active_images[0].alt_text }}"
+                           class="project-gallery-featured-img project-gallery-lightbox-trigger"
+                           data-full-src="{{ p.active_images[0].secure_url }}"
+                           data-alt="{{ p.active_images[0].alt_text }}"
+                           loading="lazy"
+                           title="Click to enlarge">
+                      <div class="project-gallery-caption project-gallery-featured-caption">
+                        {{ p.active_images[0].caption or p.active_images[0].alt_text }}
+                      </div>
+                    </div>
+                    <div class="project-gallery-thumbnails" role="group" aria-label="Project photo gallery thumbnails">
+                      {% for img in p.active_images %}
+                        <button type="button"
+                                class="project-gallery-thumb {% if loop.first %}active{% endif %}"
+                                data-full-src="{{ img.secure_url }}"
+                                data-alt="{{ img.alt_text }}"
+                                data-caption="{{ img.caption or img.alt_text }}"
+                                aria-label="View photo {{ loop.index }}: {{ img.alt_text }}">
+                          <img src="{{ img.secure_url }}" alt="{{ img.alt_text }}" loading="lazy">
+                        </button>
+                      {% endfor %}
+                    </div>
+                  </div>
+                {% endif %}
+              </div>
+            {% endif %}
+
+            <!-- Full Project Description Section -->
+            {% if p.description %}
+              <div class="project-modal-section">
+                <h3 class="project-modal-section-title">
+                  <span class="material-symbols-outlined" aria-hidden="true">article</span>
+                  Project Overview &amp; Impact
+                </h3>
+                <div class="project-modal-description-content">{{ p.description }}</div>
+              </div>
+            {% endif %}
+
+            <!-- Modal Footer Callout -->
+            <div class="project-modal-footer">
+              <div style="font-size: 13px; color: var(--color-text-muted);">
+                Interested in partnering on documentary or research media?
+              </div>
+              <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                <a href="{{ url_for('contact.index') }}" class="btn-stitch-primary" style="padding: 10px 22px; font-size: 13px; text-decoration: none;">
+                  Partner With Us &rarr;
+                </a>
+                <button type="button" class="btn-stitch-outline project-modal-close-trigger" style="padding: 9px 18px; font-size: 13px;">
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+      {% endfor %}
 
       <!-- Informative Empty State When a Filtered Organization Has No Published Work Yet -->
       <div id="org-empty-state" class="org-empty-callout" style="display: none;">
@@ -238,4 +426,26 @@
     </a>
   </div>
 </section>
+
+<!-- ==========================================================================
+     Project Detail Lightbox Modal (Same-Page Modal for /work)
+     ========================================================================== -->
+<div id="project-modal" class="project-modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true" style="display: none;">
+  <div class="project-modal-dialog" role="document">
+    <button type="button" class="project-modal-close" id="project-modal-close-btn" aria-label="Close project modal">
+      <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
+    <div id="project-modal-content" class="project-modal-content">
+      <!-- Injected from server-rendered project template on card click -->
+    </div>
+  </div>
+</div>
+
+<!-- High-Resolution Image Lightbox Overlay -->
+<div id="image-lightbox-overlay" class="image-lightbox-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="Enlarged image view">
+  <button type="button" class="image-lightbox-close" id="image-lightbox-close-btn" aria-label="Close enlarged image view">
+    <span class="material-symbols-outlined" aria-hidden="true">close</span>
+  </button>
+  <img id="image-lightbox-img" class="image-lightbox-img" src="" alt="Enlarged photograph">
+</div>
 {% endblock %}

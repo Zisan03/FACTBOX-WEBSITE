@@ -96,6 +96,16 @@ class PortfolioProject(db.Model):
         lazy="joined",
     )
 
+    @property
+    def active_images(self):
+        """Non-archived project images ordered by display_order."""
+        return [img for img in self.images if not img.is_archived]
+
+    @property
+    def active_videos(self):
+        """Non-archived project YouTube videos ordered by display_order."""
+        return [vid for vid in self.videos if not vid.is_archived]
+
     __table_args__ = (
         db.CheckConstraint("status IN ('draft', 'published')", name="ck_portfolio_project_status"),
         db.CheckConstraint("display_order >= 0", name="ck_portfolio_project_display_order_nonneg"),
