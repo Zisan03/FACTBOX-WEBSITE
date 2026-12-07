@@ -40,6 +40,14 @@ class BaseConfig:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
 
+    # Reverse proxy configuration (disabled by default in development and testing)
+    TRUST_PROXY_HEADERS = False
+    PROXY_FIX_X_FOR = 0
+    PROXY_FIX_X_PROTO = 0
+    PROXY_FIX_X_HOST = 0
+    PROXY_FIX_X_PORT = 0
+    PROXY_FIX_X_PREFIX = 0
+
     # Media & Uploads (ADR-004: Cloudinary is media store, 10MB limit)
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10 MB
     CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME")
@@ -92,6 +100,17 @@ class ProductionConfig(BaseConfig):
     DEBUG = False
     TESTING = False
     SESSION_COOKIE_SECURE = True
+    PREFERRED_URL_SCHEME = "https"
+
+    # Render terminates TLS at its single reverse-proxy hop and forwards client IP and protocol.
+    # Only X-Forwarded-For (x_for=1) and X-Forwarded-Proto (x_proto=1) are trusted by default;
+    # X-Forwarded-Host/Port/Prefix remain untrusted (0) to prevent header injection.
+    TRUST_PROXY_HEADERS = True
+    PROXY_FIX_X_FOR = 1
+    PROXY_FIX_X_PROTO = 1
+    PROXY_FIX_X_HOST = 0
+    PROXY_FIX_X_PORT = 0
+    PROXY_FIX_X_PREFIX = 0
 
     def __init__(self):
         super().__init__()
@@ -110,6 +129,22 @@ class ProductionConfig(BaseConfig):
             raise ValueError("Production DATABASE_URL must not point to localhost.")
 
         self.SQLALCHEMY_DATABASE_URI = cleaned_url
+
+        for env_name, attr_name, default in (
+            ("PROXY_FIX_X_FOR", "PROXY_FIX_X_FOR", 1),
+            ("PROXY_FIX_X_PROTO", "PROXY_FIX_X_PROTO", 1),
+            ("PROXY_FIX_X_HOST", "PROXY_FIX_X_HOST", 0),
+            ("PROXY_FIX_X_PORT", "PROXY_FIX_X_PORT", 0),
+            ("PROXY_FIX_X_PREFIX", "PROXY_FIX_X_PREFIX", 0),
+        ):
+            raw_val = os.getenv(env_name)
+            if raw_val is not None:
+                val = int(raw_val)
+                if val < 0:
+                    raise ValueError(f"{env_name} must be a non-negative integer.")
+                setattr(self, attr_name, val)
+            else:
+                setattr(self, attr_name, default)
 
 
 CONFIG_MAP = {

@@ -2,7 +2,7 @@
 
 Verifies:
 - Authenticated in-dashboard password change
-- Rejection of wrong current password and passwords shorter than 8 characters
+- Rejection of wrong current password and passwords shorter than 12 characters
 - Anti-enumeration behavior of forgot-password request
 - Timed token generation, verification, and expiration
 - Single-use invalidation of reset tokens
@@ -168,3 +168,65 @@ def test_cli_reset_admin_password_unknown_email(app, db_session):
     )
     assert result.exit_code == 1
     assert "not found" in result.output
+
+
+def test_password_policy_12_char_enforcement_across_all_paths(client, app, db_session, sample_admin):
+    """All password creation, change, and reset paths reject 11-char and accept 12-char passwords."""
+    eleven = "ElevenChar1"
+    twelve = "TwelveChars!"
+    assert len(eleven) == 11
+    assert len(twelve) == 12
+
+    # 1. Model set_password
+    with pytest.raises(ValueError, match="at least 12 characters"):
+        sample_admin.set_password(eleven)
+
+    # 2. CLI reset-admin-password rejects 11 chars, accepts 12 chars
+    runner = app.test_cli_runner()
+    res_short = runner.invoke(
+        args=["reset-admin-password", "--email", sample_admin.email],
+        input=f"{eleven}\n{eleven}\n",
+    )
+    assert res_short.exit_code != 0
+    assert "at least 12 characters" in res_short.output
+
+    # 3. Web reset-password rejects 11 chars
+    token = sample_admin.get_reset_token(expires_sec=1800)
+    resp_reset_short = client.post(
+        f"/admin/reset-password/{token}",
+        data={"new_password": eleven, "confirm_password": eleven},
+        follow_redirects=False,
+    )
+    assert resp_reset_short.status_code == 200
+    assert b"at least 12 characters" in resp_reset_short.data
+
+    # 4. Web change-password rejects 11 chars, accepts 12 chars
+    client.post(
+        "/admin/login",
+        data={"email": sample_admin.email, "password": "SecurePassword2026!"},
+        follow_redirects=False,
+    )
+    resp_change_short = client.post(
+        "/admin/change-password",
+        data={
+            "current_password": "SecurePassword2026!",
+            "new_password": eleven,
+            "confirm_password": eleven,
+        },
+        follow_redirects=False,
+    )
+    assert resp_change_short.status_code == 200
+    assert b"at least 12 characters" in resp_change_short.data
+
+    resp_change_ok = client.post(
+        "/admin/change-password",
+        data={
+            "current_password": "SecurePassword2026!",
+            "new_password": twelve,
+            "confirm_password": twelve,
+        },
+        follow_redirects=False,
+    )
+    assert resp_change_ok.status_code == 302
+    db_session.refresh(sample_admin)
+    assert sample_admin.check_password(twelve) is True

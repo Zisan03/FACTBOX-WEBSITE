@@ -49,8 +49,8 @@ class AdminUser(UserMixin, db.Model):
 
     def set_password(self, password: str) -> None:
         """Hash and set the user's password."""
-        if not password or len(password) < 8:
-            raise ValueError("Password must be at least 8 characters long.")
+        if not password or len(password) < 12:
+            raise ValueError("Password must be at least 12 characters long.")
         self.password_hash = generate_password_hash(password)
 
     def check_password(self, password: str) -> bool:

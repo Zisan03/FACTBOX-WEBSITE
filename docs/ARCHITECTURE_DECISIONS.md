@@ -74,3 +74,8 @@
 - Leverages existing `HomePagePhoto`, `PartnerLogo`, `PortfolioImage`, and `PortfolioVideo` models.
 - Introduces `website_media` table for standalone official brand assets, homepage videos, and approved website media.
 - Adds `is_archived` status column to media entities to cleanly delineate published, draft/reserve, and archived lifecycle states without conflicting fields.
+
+## ADR-012 — Production Blueprint uses externally managed Neon PostgreSQL
+**Decision:** Deploy the Flask web service via Render Blueprint (`render.yaml`) connected to an externally managed Neon PostgreSQL database (`DATABASE_URL` with `sync: false`). Do not declare a Render PostgreSQL resource in `render.yaml`. The previous Render PostgreSQL database is retained separately as a fallback and is not deleted.
+
+**Reason:** Aligns the Blueprint definition with the active production arrangement (Render Free + Neon PostgreSQL + Cloudinary) and prevents Blueprint synchronization from provisioning a 30-day-expiring Render Free PostgreSQL database (ADR-008).

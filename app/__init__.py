@@ -87,7 +87,7 @@ def register_cli_commands(app: Flask):
 
     @app.cli.command("create-admin")
     @click.option("--email", prompt="Admin Email", help="Administrator email address")
-    @click.password_option(help="Administrator password (minimum 8 characters)")
+    @click.password_option(help="Administrator password (minimum 12 characters)")
     def create_admin(email, password):
         """Provision an administrator account securely."""
         normalized_email = email.strip().lower()
@@ -95,8 +95,8 @@ def register_cli_commands(app: Flask):
             click.echo("Error: Please provide a valid email address.")
             sys.exit(1)
 
-        if len(password) < 8:
-            click.echo("Error: Password must be at least 8 characters long.")
+        if len(password) < 12:
+            click.echo("Error: Password must be at least 12 characters long.")
             sys.exit(1)
 
         existing = AdminUser.query.filter_by(email=normalized_email).first()
@@ -119,17 +119,47 @@ def register_cli_commands(app: Flask):
         click.echo(f"Successfully provisioned administrator: {normalized_email}")
 
     @app.cli.command("init-admin")
-    def init_admin():
-        """Ensure initial administrator exists (safe for automated deployment)."""
-        email = os.environ.get("INITIAL_ADMIN_EMAIL", "admin@factboxconsult.com").strip().lower()
-        password = os.environ.get("INITIAL_ADMIN_PASSWORD", "FactBox2026!")
-
-        existing = AdminUser.query.filter_by(email=email).first()
-        if existing:
-            click.echo(f"Administrator '{email}' already exists. No action needed.")
+    @click.option(
+        "--email",
+        envvar="INITIAL_ADMIN_EMAIL",
+        default=None,
+        help="Initial administrator email address (or set INITIAL_ADMIN_EMAIL).",
+    )
+    @click.option(
+        "--password",
+        envvar="INITIAL_ADMIN_PASSWORD",
+        default=None,
+        help="Initial administrator password, minimum 12 characters (or set INITIAL_ADMIN_PASSWORD).",
+    )
+    def init_admin(email: str | None, password: str | None):
+        """Provision the first administrator using explicitly supplied credentials."""
+        if AdminUser.query.first() is not None:
+            click.echo("Administrator account already exists. No action needed.")
             return
 
-        admin = AdminUser(email=email, is_active=True)
+        normalized_email = (email or "").strip().lower()
+        if not normalized_email or "@" not in normalized_email or any(ch.isspace() for ch in normalized_email):
+            click.echo(
+                "Error: Valid INITIAL_ADMIN_EMAIL (or --email) is required when no administrator exists.",
+                err=True,
+            )
+            sys.exit(1)
+
+        if not password:
+            click.echo(
+                "Error: INITIAL_ADMIN_PASSWORD (or --password) is required when no administrator exists.",
+                err=True,
+            )
+            sys.exit(1)
+
+        if len(password) < 12:
+            click.echo(
+                "Error: Initial administrator password must be at least 12 characters long.",
+                err=True,
+            )
+            sys.exit(1)
+
+        admin = AdminUser(email=normalized_email, is_active=True)
         admin.set_password(password)
         db.session.add(admin)
         db.session.flush()
@@ -137,15 +167,15 @@ def register_cli_commands(app: Flask):
         audit = AdminAuditEvent(
             admin_user_id=admin.id,
             event_type="admin_provisioned_cli",
-            safe_metadata={"email": email, "automated_init": True},
+            safe_metadata={"email": normalized_email, "automated_init": True},
         )
         db.session.add(audit)
         db.session.commit()
-        click.echo(f"Successfully provisioned initial administrator: {email}")
+        click.echo(f"Successfully provisioned initial administrator: {normalized_email}")
 
     @app.cli.command("reset-admin-password")
     @click.option("--email", prompt="Admin Email", help="Administrator email address")
-    @click.password_option(help="New administrator password (minimum 8 characters)")
+    @click.password_option(help="New administrator password (minimum 12 characters)")
     def reset_admin_password(email, password):
         """Emergency reset of an administrator's password via CLI."""
         normalized_email = email.strip().lower()
@@ -153,8 +183,8 @@ def register_cli_commands(app: Flask):
             click.echo("Error: Please provide a valid email address.")
             sys.exit(1)
 
-        if len(password) < 8:
-            click.echo("Error: Password must be at least 8 characters long.")
+        if len(password) < 12:
+            click.echo("Error: Password must be at least 12 characters long.")
             sys.exit(1)
 
         admin = AdminUser.query.filter_by(email=normalized_email).first()
@@ -1157,6 +1187,19 @@ def create_app(config_name: str | None = None) -> Flask:
     # Load configuration
     config_obj = get_config(config_name)
     app.config.from_object(config_obj)
+
+    # Apply ProxyFix only when reverse-proxy header trust is explicitly enabled (production)
+    if app.config.get("TRUST_PROXY_HEADERS"):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=app.config.get("PROXY_FIX_X_FOR", 1),
+            x_proto=app.config.get("PROXY_FIX_X_PROTO", 1),
+            x_host=app.config.get("PROXY_FIX_X_HOST", 0),
+            x_port=app.config.get("PROXY_FIX_X_PORT", 0),
+            x_prefix=app.config.get("PROXY_FIX_X_PREFIX", 0),
+        )
 
     # Initialize extensions
     db.init_app(app)

@@ -2,7 +2,7 @@
 
 **Status:** Updated with confirmed hosting decisions  
 **Date:** 18 October 2026  
-**Preferred production candidate:** Render + managed PostgreSQL + Cloudinary Free + existing Gmail account.
+**Preferred production candidate:** Render (Blueprint web service) + Neon PostgreSQL + Cloudinary Free + existing Gmail account.
 
 ## 1. Architecture goals
 
@@ -42,7 +42,7 @@ YouTube videos are embedded from YouTube; video files are not hosted by the Flas
 - Does not persist uploads to its local filesystem.
 - Sends outbound email only after the enquiry is committed to PostgreSQL.
 
-**Render PostgreSQL**
+**Neon PostgreSQL (active production database; previous Render PostgreSQL retained as fallback)**
 - Source of truth for admin users, services, editable page content, portfolio records, image metadata/Cloudinary identifiers, YouTube references, enquiries, notification states, and migration state.
 - Access the database over private networking when available.
 - Use a least-privilege application database user.

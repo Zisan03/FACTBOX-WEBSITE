@@ -355,7 +355,7 @@ class AdminChangePasswordForm(FlaskForm):
         "New Password",
         validators=[
             DataRequired(message="New password is required."),
-            Length(min=8, message="New password must be at least 8 characters long."),
+            Length(min=12, message="New password must be at least 12 characters long."),
         ],
     )
     confirm_password = PasswordField(
@@ -385,7 +385,7 @@ class AdminResetPasswordForm(FlaskForm):
         "New Password",
         validators=[
             DataRequired(message="New password is required."),
-            Length(min=8, message="New password must be at least 8 characters long."),
+            Length(min=12, message="New password must be at least 12 characters long."),
         ],
     )
     confirm_password = PasswordField(
