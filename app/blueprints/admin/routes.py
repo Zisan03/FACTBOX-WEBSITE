@@ -76,6 +76,7 @@ from app.services.media import (
     get_optimized_delivery_url,
     check_cloudinary_asset_exists,
     count_cloudinary_references,
+    count_cloudinary_references_batch,
     MediaValidationError,
     CloudinaryUploadError,
 )
@@ -1378,44 +1379,54 @@ def media_library():
         page = 1
     per_page = 12
 
-    # 1. Calculate live, verified database counts across all categories
-    active_hp = HomePagePhoto.query.filter_by(is_active=True, is_archived=False).count()
-    active_pl = PartnerLogo.query.filter_by(is_published=True, is_archived=False).count()
-    active_pi = (
-        PortfolioImage.query.join(PortfolioProject)
-        .filter(PortfolioProject.status == "published", PortfolioImage.is_archived == False)
-        .count()
-    )
-    active_pv = (
-        PortfolioVideo.query.join(PortfolioProject)
-        .filter(PortfolioProject.status == "published", PortfolioVideo.is_archived == False)
-        .count()
-    )
-    active_wm = WebsiteMedia.query.filter_by(status="active").count()
-    total_active = active_hp + active_pl + active_pi + active_pv + active_wm
+    # 1. Calculate live, verified database counts across all categories (6 aggregate queries)
+    from sqlalchemy import case, func
+    from sqlalchemy.orm import joinedload
 
-    unpub_hp = HomePagePhoto.query.filter_by(is_active=False, is_archived=False).count()
-    unpub_pl = PartnerLogo.query.filter_by(is_published=False, is_archived=False).count()
-    unpub_pi = (
-        PortfolioImage.query.join(PortfolioProject)
-        .filter(PortfolioProject.status == "draft", PortfolioImage.is_archived == False)
-        .count()
-    )
-    unpub_pv = (
-        PortfolioVideo.query.join(PortfolioProject)
-        .filter(PortfolioProject.status == "draft", PortfolioVideo.is_archived == False)
-        .count()
-    )
-    unpub_wm = WebsiteMedia.query.filter_by(status="unpublished").count()
-    total_unpublished = unpub_hp + unpub_pl + unpub_pi + unpub_pv + unpub_wm
+    hp_counts = db.session.query(
+        func.coalesce(func.sum(case((db.and_(HomePagePhoto.is_active == True, HomePagePhoto.is_archived == False), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((db.and_(HomePagePhoto.is_active == False, HomePagePhoto.is_archived == False), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((HomePagePhoto.is_archived == True, 1), else_=0)), 0),
+    ).one()
 
-    arch_hp = HomePagePhoto.query.filter_by(is_archived=True).count()
-    arch_pl = PartnerLogo.query.filter_by(is_archived=True).count()
-    arch_pi = PortfolioImage.query.filter_by(is_archived=True).count()
-    arch_pv = PortfolioVideo.query.filter_by(is_archived=True).count()
-    arch_wm = WebsiteMedia.query.filter_by(status="archived").count()
-    total_archived = arch_hp + arch_pl + arch_pi + arch_pv + arch_wm
+    pl_counts = db.session.query(
+        func.coalesce(func.sum(case((db.and_(PartnerLogo.is_published == True, PartnerLogo.is_archived == False), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((db.and_(PartnerLogo.is_published == False, PartnerLogo.is_archived == False), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((PartnerLogo.is_archived == True, 1), else_=0)), 0),
+    ).one()
 
+    pi_counts = (
+        db.session.query(
+            func.coalesce(func.sum(case((db.and_(PortfolioProject.status == "published", PortfolioImage.is_archived == False), 1), else_=0)), 0),
+            func.coalesce(func.sum(case((db.and_(PortfolioProject.status == "draft", PortfolioImage.is_archived == False), 1), else_=0)), 0),
+            func.coalesce(func.sum(case((PortfolioImage.is_archived == True, 1), else_=0)), 0),
+        )
+        .select_from(PortfolioImage)
+        .join(PortfolioProject)
+        .one()
+    )
+
+    pv_counts = (
+        db.session.query(
+            func.coalesce(func.sum(case((db.and_(PortfolioProject.status == "published", PortfolioVideo.is_archived == False), 1), else_=0)), 0),
+            func.coalesce(func.sum(case((db.and_(PortfolioProject.status == "draft", PortfolioVideo.is_archived == False), 1), else_=0)), 0),
+            func.coalesce(func.sum(case((PortfolioVideo.is_archived == True, 1), else_=0)), 0),
+        )
+        .select_from(PortfolioVideo)
+        .join(PortfolioProject)
+        .one()
+    )
+
+    wm_rows = (
+        db.session.query(WebsiteMedia.status, func.count(WebsiteMedia.id))
+        .group_by(WebsiteMedia.status)
+        .all()
+    )
+    wm_map = {status: int(cnt) for status, cnt in wm_rows}
+
+    total_active = int(hp_counts[0]) + int(pl_counts[0]) + int(pi_counts[0]) + int(pv_counts[0]) + wm_map.get("active", 0)
+    total_unpublished = int(hp_counts[1]) + int(pl_counts[1]) + int(pi_counts[1]) + int(pv_counts[1]) + wm_map.get("unpublished", 0)
+    total_archived = int(hp_counts[2]) + int(pl_counts[2]) + int(pi_counts[2]) + int(pv_counts[2]) + wm_map.get("archived", 0)
     total_deleted = MediaDeletionTombstone.query.count()
 
     counts = {
@@ -1434,15 +1445,6 @@ def media_library():
         for t in all_tombstones:
             data = t.original_data or {}
             pid = t.cloudinary_public_id or data.get("cloudinary_public_id") or data.get("logo_cloudinary_public_id")
-            
-            # Identify restoration availability: check if Cloudinary asset still exists
-            is_available = True
-            if pid:
-                is_available = check_cloudinary_asset_exists(pid)
-            elif t.asset_type == "portfolio_video":
-                is_available = True
-            else:
-                is_available = False
 
             thumb = None
             if pid:
@@ -1458,7 +1460,7 @@ def media_library():
                 "deleted_at": t.deleted_at,
                 "deleted_by": t.deleted_by or "Administrator",
                 "reason": t.reason or "Administrator removal",
-                "is_available": is_available,
+                "is_available": False,
                 "thumbnail_url": thumb,
                 "data": data,
             })
@@ -1484,6 +1486,13 @@ def media_library():
         total_pages = max(1, math.ceil(total_items / per_page))
         page = min(page, total_pages)
         paginated_items = tombstone_items[(page - 1) * per_page : page * per_page]
+
+        # Verify Cloudinary asset existence only for the paginated items on the current page
+        for item in paginated_items:
+            if item["cloudinary_public_id"]:
+                item["is_available"] = check_cloudinary_asset_exists(item["cloudinary_public_id"])
+            elif item["asset_type"] == "portfolio_video":
+                item["is_available"] = True
 
         return render_template(
             "admin/media_library/index.html",
@@ -1530,7 +1539,7 @@ def media_library():
             "cloudinary_public_id": pid,
             "youtube_video_id": None,
             "location": "Homepage Hero Slideshow" if photo.is_active else "Hero Standby Reserve",
-            "references_count": count_cloudinary_references(pid),
+            "references_count": 1,
             "display_order": photo.display_order,
             "can_publish": not photo.is_active and not photo.is_archived,
             "can_unpublish": photo.is_active,
@@ -1564,7 +1573,7 @@ def media_library():
             "cloudinary_public_id": pid,
             "youtube_video_id": None,
             "location": "Footer Partner Carousel" if logo.is_published else "Logo Library (Hidden)",
-            "references_count": count_cloudinary_references(pid),
+            "references_count": 1,
             "display_order": logo.display_order,
             "can_publish": not logo.is_published and not logo.is_archived,
             "can_unpublish": logo.is_published,
@@ -1572,7 +1581,7 @@ def media_library():
         })
 
     # Fetch PortfolioImage records
-    pi_q = PortfolioImage.query.join(PortfolioProject)
+    pi_q = PortfolioImage.query.options(joinedload(PortfolioImage.project)).join(PortfolioProject)
     if status_filter == "active":
         pi_q = pi_q.filter(PortfolioProject.status == "published", PortfolioImage.is_archived == False)
     elif status_filter == "unpublished":
@@ -1599,7 +1608,7 @@ def media_library():
             "cloudinary_public_id": pid,
             "youtube_video_id": None,
             "location": f"Project: {proj_title}",
-            "references_count": count_cloudinary_references(pid),
+            "references_count": 1,
             "display_order": img.display_order,
             "can_publish": False,
             "can_unpublish": False,
@@ -1607,7 +1616,7 @@ def media_library():
         })
 
     # Fetch PortfolioVideo records
-    pv_q = PortfolioVideo.query.join(PortfolioProject)
+    pv_q = PortfolioVideo.query.options(joinedload(PortfolioVideo.project)).join(PortfolioProject)
     if status_filter == "active":
         pv_q = pv_q.filter(PortfolioProject.status == "published", PortfolioVideo.is_archived == False)
     elif status_filter == "unpublished":
@@ -1682,7 +1691,7 @@ def media_library():
             "cloudinary_public_id": wm.cloudinary_public_id,
             "youtube_video_id": wm.youtube_video_id,
             "location": location_label,
-            "references_count": count_cloudinary_references(wm.cloudinary_public_id) if wm.cloudinary_public_id else 1,
+            "references_count": 1,
             "display_order": wm.display_order,
             "can_publish": wm.status != "active",
             "can_unpublish": wm.status == "active",
@@ -1724,6 +1733,15 @@ def media_library():
     total_pages = max(1, math.ceil(total_items / per_page))
     page = min(page, total_pages)
     paginated_items = items[(page - 1) * per_page : page * per_page]
+
+    # Batch-compute Cloudinary reference counts only for the current page's items (<= 4 queries)
+    page_pids = [item["cloudinary_public_id"] for item in paginated_items if item.get("cloudinary_public_id")]
+    if page_pids:
+        ref_counts = count_cloudinary_references_batch(page_pids)
+        for item in paginated_items:
+            pid = item.get("cloudinary_public_id")
+            if pid:
+                item["references_count"] = max(1, ref_counts.get(pid, 1))
 
     return render_template(
         "admin/media_library/index.html",

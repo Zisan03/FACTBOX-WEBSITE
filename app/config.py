@@ -101,6 +101,7 @@ class ProductionConfig(BaseConfig):
     TESTING = False
     SESSION_COOKIE_SECURE = True
     PREFERRED_URL_SCHEME = "https"
+    SEND_FILE_MAX_AGE_DEFAULT = 3600
 
     # Render terminates TLS at its single reverse-proxy hop and forwards client IP and protocol.
     # Only X-Forwarded-For (x_for=1) and X-Forwarded-Proto (x_proto=1) are trusted by default;

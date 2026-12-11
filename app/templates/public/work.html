@@ -73,7 +73,7 @@
                 <img src="{{ org.logo_url if org.logo_url else url_for('static', filename=org.logo_static) }}"
                      alt="{{ org.name }}"
                      loading="lazy"
-                     onerror="this.onerror=null; this.src='/static/img/factbox_logo.png';">
+                     onerror="this.onerror=null; this.src='/static/img/factbox_logo.png?v=3.1';">
               </span>
               <span class="work-org-name">{{ org.short_name or org.name }}</span>
             </button>
@@ -152,7 +152,7 @@
                   <div class="project-org-logo-badge">
                     <img src="{{ p.matched_org.logo_url if p.matched_org.logo_url else url_for('static', filename=p.matched_org.logo_static) }}"
                          alt="{{ p.matched_org.name }}"
-                         onerror="this.onerror=null; this.src='/static/img/factbox_logo.png';">
+                         onerror="this.onerror=null; this.src='/static/img/factbox_logo.png?v=3.1';">
                   </div>
                   <div class="project-org-meta">
                     <span class="project-org-label">Work Done With</span>
@@ -215,7 +215,7 @@
                   <div class="project-org-logo-badge" style="width: 38px; height: 38px;">
                     <img src="{{ p.matched_org.logo_url if p.matched_org.logo_url else url_for('static', filename=p.matched_org.logo_static) }}"
                          alt="{{ p.matched_org.name }}"
-                         onerror="this.onerror=null; this.src='/static/img/factbox_logo.png';">
+                         onerror="this.onerror=null; this.src='/static/img/factbox_logo.png?v=3.1';">
                   </div>
                 {% endif %}
                 <div>

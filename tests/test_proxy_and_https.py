@@ -246,3 +246,36 @@ def test_proxy_fix_sets_request_is_secure_and_secure_session_cookie(
     finally:
         limiter.enabled = original_enabled
 
+
+def test_production_static_assets_cached_and_served_under_proxy(monkeypatch):
+    """ProductionConfig serves core static assets with 200 OK and max-age=3600 under ProxyFix."""
+    from app.extensions import limiter
+
+    original_enabled = limiter.enabled
+    monkeypatch.setenv("SECRET_KEY", "super-secret-unique-production-key-999")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://prod_user:secret@dpg-abc123.oregon-postgres.render.com/factbox_prod",
+    )
+
+    try:
+        prod_app = create_app("production")
+        assert prod_app.config["SEND_FILE_MAX_AGE_DEFAULT"] == 3600
+
+        client = prod_app.test_client()
+        for path, expected_ct in (
+            ("/static/css/main.css?v=3.1", "text/css"),
+            ("/static/img/factbox_logo.png?v=3.1", "image/png"),
+            ("/static/js/main.js?v=3.1", "text/javascript"),
+        ):
+            resp = client.get(
+                path,
+                headers={"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.10"},
+            )
+            assert resp.status_code == 200
+            assert len(resp.data) > 0
+            assert expected_ct in resp.headers.get("Content-Type", "")
+            assert "max-age=3600" in resp.headers.get("Cache-Control", "")
+    finally:
+        limiter.enabled = original_enabled
+

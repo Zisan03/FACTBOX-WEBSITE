@@ -3,7 +3,7 @@ services:
     name: factbox-consult
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: flask db upgrade && gunicorn wsgi:app
+    startCommand: flask db upgrade && gunicorn --workers 1 --worker-class gthread --threads 4 --timeout 60 wsgi:app
     plan: free
     autoDeploy: true
     healthCheckPath: /health

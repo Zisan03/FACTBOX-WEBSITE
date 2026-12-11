@@ -475,3 +475,67 @@ def test_16_shared_cloudinary_asset_deletion_protection(sample_project, db_sessi
 
     assert count_cloudinary_references(shared_pid) == 1
 
+
+def test_17_media_library_query_count_bounded_and_batch_references(auth_client, sample_project, db_session):
+    """Media library uses bounded O(1) SQL queries and accurately computes shared reference counts."""
+    from sqlalchemy import event
+    from app.extensions import db
+    from app.services.media import count_cloudinary_references_batch
+
+    shared_pid = "factbox/shared/batch_test_01"
+    records = [
+        HomePagePhoto(
+            title="Shared Hero",
+            cloudinary_public_id=shared_pid,
+            secure_url=f"https://res.cloudinary.com/factbox/{shared_pid}.jpg",
+            alt_text="Shared hero",
+            is_active=True,
+        ),
+        PortfolioImage(
+            project_id=sample_project.id,
+            cloudinary_public_id=shared_pid,
+            secure_url=f"https://res.cloudinary.com/factbox/{shared_pid}.jpg",
+            alt_text="Shared project photo",
+        ),
+    ]
+    for i in range(12):
+        records.append(
+            HomePagePhoto(
+                title=f"Hero Photo {i}",
+                cloudinary_public_id=f"factbox/hero/batch_{i}",
+                secure_url=f"https://res.cloudinary.com/factbox/batch_{i}.jpg",
+                alt_text=f"Hero {i}",
+                is_active=True,
+            )
+        )
+    db_session.add_all(records)
+    db_session.commit()
+
+    batch_counts = count_cloudinary_references_batch([shared_pid, "factbox/hero/batch_0"])
+    assert batch_counts[shared_pid] == 2
+    assert batch_counts["factbox/hero/batch_0"] == 1
+
+    executed_queries = []
+
+    def count_queries(conn, cursor, statement, parameters, context, executemany):
+        executed_queries.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", count_queries)
+    try:
+        resp = auth_client.get("/admin/media-library")
+    finally:
+        event.remove(db.engine, "before_cursor_execute", count_queries)
+
+    assert resp.status_code == 200
+    assert b"/static/css/main.css?v=3.1" in resp.data
+    assert b"/static/img/factbox_logo.png?v=3.1" in resp.data
+    assert b"/static/js/main.js?v=3.1" in resp.data
+    # 15 media items previously caused ~80+ queries; bounded implementation stays <= 25
+    assert len(executed_queries) <= 25
+
+    home_resp = auth_client.get("/")
+    assert home_resp.status_code == 200
+    assert b"/static/css/main.css?v=3.1" in home_resp.data
+    assert b"/static/img/factbox_logo.png?v=3.1" in home_resp.data
+    assert b"/static/js/main.js?v=3.1" in home_resp.data
+

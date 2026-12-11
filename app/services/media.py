@@ -668,6 +668,35 @@ def count_cloudinary_references(
     return count
 
 
+def count_cloudinary_references_batch(public_ids: list[str] | set[str]) -> dict[str, int]:
+    """Batch-count PostgreSQL references for a set of Cloudinary public IDs in 4 queries."""
+    unique_pids = {pid for pid in public_ids if pid}
+    if not unique_pids:
+        return {}
+
+    from sqlalchemy import func
+
+    totals: dict[str, int] = {pid: 0 for pid in unique_pids}
+
+    for model, col in (
+        (HomePagePhoto, HomePagePhoto.cloudinary_public_id),
+        (PartnerLogo, PartnerLogo.logo_cloudinary_public_id),
+        (PortfolioImage, PortfolioImage.cloudinary_public_id),
+        (WebsiteMedia, WebsiteMedia.cloudinary_public_id),
+    ):
+        rows = (
+            db.session.query(col, func.count(model.id))
+            .filter(col.in_(unique_pids))
+            .group_by(col)
+            .all()
+        )
+        for pid, cnt in rows:
+            if pid in totals:
+                totals[pid] += int(cnt)
+
+    return totals
+
+
 SYSTEM_PARTNER_LOGO_PIDS = {
     "factbox/partner_logos/gsjax2legfdz502bt23d",
     "factbox/partner_logos/g725yqqj331tkqwrr2yn",
