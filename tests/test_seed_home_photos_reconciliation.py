@@ -31,8 +31,8 @@ def test_seed_home_photos_resolves_production_conflict(runner, db_session):
     )
     row_target = HomePagePhoto(
         title="Community Dialogue",
-        cloudinary_public_id="factbox/home_hero/zswgxxhygc4unwibalsy",
-        secure_url="https://res.cloudinary.com/qvv0ipup/image/upload/v1/factbox/home_hero/zswgxxhygc4unwibalsy.jpg",
+        cloudinary_public_id="factbox/home_hero/ted4vj2hmpgyhxegqskw",
+        secure_url="https://res.cloudinary.com/qvv0ipup/image/upload/v1/factbox/home_hero/ted4vj2hmpgyhxegqskw.jpg",
         alt_text="Target community dialogue photo",
         display_order=5,
         is_active=True,
@@ -49,7 +49,7 @@ def test_seed_home_photos_resolves_production_conflict(runner, db_session):
     dialogue_photos = HomePagePhoto.query.filter_by(title="Community Dialogue").all()
     assert len(dialogue_photos) == 1
     canonical = dialogue_photos[0]
-    assert canonical.cloudinary_public_id == "factbox/home_hero/zswgxxhygc4unwibalsy"
+    assert canonical.cloudinary_public_id == "factbox/home_hero/ted4vj2hmpgyhxegqskw"
     assert canonical.id == row_target.id
 
     # Verify stale row was purged
@@ -57,24 +57,39 @@ def test_seed_home_photos_resolves_production_conflict(runner, db_session):
 
 
 def test_seed_home_photos_outdated_id_safe_update(runner, db_session):
-    """When a record has the correct title but an outdated public ID (and no conflict exists), update it safely."""
-    row_old = HomePagePhoto(
+    """Known obsolete IDs are updated safely while valid custom Cloudinary references are preserved."""
+    row_obsolete = HomePagePhoto(
+        title="Visual Storytelling Unit",
+        cloudinary_public_id="factbox/home_hero/ztowroteennxanfaz77q",
+        secure_url="https://res.cloudinary.com/qvv0ipup/image/upload/v1/factbox/home_hero/ztowroteennxanfaz77q.jpg",
+        alt_text="Custom storytelling alt",
+        display_order=22,
+        is_active=False,
+    )
+    row_custom = HomePagePhoto(
         title="Documentary Field Unit",
-        cloudinary_public_id="factbox/home_hero/old_field_unit_legacy_id",
-        secure_url="https://res.cloudinary.com/qvv0ipup/image/upload/v1/old_field_unit.jpg",
-        alt_text="Old field unit alt",
+        cloudinary_public_id="factbox/home_hero/custom_admin_valid_upload",
+        secure_url="https://res.cloudinary.com/qvv0ipup/image/upload/v1/factbox/home_hero/custom_admin_valid_upload.jpg",
+        alt_text="Custom admin field unit alt",
         display_order=1,
         is_active=True,
     )
-    db_session.add(row_old)
+    db_session.add_all([row_obsolete, row_custom])
     db_session.commit()
 
     result = runner.invoke(args=["seed-home-photos"])
     assert result.exit_code == 0
 
+    storytelling = HomePagePhoto.query.filter_by(title="Visual Storytelling Unit").all()
+    assert len(storytelling) == 1
+    assert storytelling[0].cloudinary_public_id == "factbox/home_hero/gh9oyi8yzicb9a8myb3r"
+    assert "gh9oyi8yzicb9a8myb3r" in storytelling[0].secure_url
+    assert storytelling[0].alt_text == "Custom storytelling alt"
+
+    # Valid custom Cloudinary reference must NOT be overwritten unnecessarily
     unit_photos = HomePagePhoto.query.filter_by(title="Documentary Field Unit").all()
     assert len(unit_photos) == 1
-    assert unit_photos[0].cloudinary_public_id == "factbox/home_hero/vobloojextsk2ucwsmsi"
+    assert unit_photos[0].cloudinary_public_id == "factbox/home_hero/custom_admin_valid_upload"
 
 
 def test_seed_home_photos_repeated_execution_idempotent(runner, db_session):

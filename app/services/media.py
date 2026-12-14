@@ -303,10 +303,110 @@ def check_cloudinary_asset_exists(public_id: str, resource_type: str = "image") 
         err_msg = str(e).lower()
         if "not found" in err_msg or "404" in err_msg:
             return False
-        logger.warning(f"Cloudinary asset check for '{public_id}': {e}")
+        logger.warning("Cloudinary asset check failed for '%s' (%s)", public_id, type(e).__name__)
         if current_app and current_app.config.get("TESTING"):
             return current_app.config.get("TEST_CLOUDINARY_ASSET_EXISTS", True)
         return False
+
+
+def verify_cloudinary_image_asset(public_id: str) -> Tuple[bool, str | None, str | None]:
+    """Strictly verify that a Cloudinary image asset exists and build its verified delivery URL.
+
+    Designed for auditable reconciliation workflows:
+    - Strictly checks resource_type='image' with NO fallback to video/raw.
+    - Fails closed on missing credentials, auth errors, timeouts, network errors,
+      and unexpected API responses, regardless of TESTING mode.
+    - Never logs raw exception strings or credentials.
+    - Generates the replacement secure URL only after Cloudinary configuration is confirmed.
+
+    Returns:
+        (exists, verified_secure_url, error_code)
+    """
+    if not public_id or not public_id.strip():
+        return False, None, "invalid_public_id"
+
+    try:
+        configure_cloudinary()
+    except Exception as exc:
+        logger.warning(
+            "Strict Cloudinary image verification aborted for '%s': credentials unavailable (%s)",
+            public_id,
+            type(exc).__name__,
+        )
+        return False, None, "cloudinary_credentials_missing"
+
+    try:
+        import cloudinary.api
+        import cloudinary.exceptions
+
+        res = cloudinary.api.resource(public_id, resource_type="image")
+    except Exception as exc:
+        exc_name = type(exc).__name__
+        exc_name_lower = exc_name.lower()
+        if exc_name == "NotFound":
+            return False, None, "cloudinary_asset_not_found"
+        if exc_name == "AuthorizationRequired" or "auth" in exc_name_lower:
+            logger.warning(
+                "Strict Cloudinary image verification failed for '%s': authentication error (%s)",
+                public_id,
+                exc_name,
+            )
+            return False, None, "cloudinary_auth_failed"
+        if (
+            isinstance(exc, TimeoutError)
+            or "timeout" in exc_name_lower
+            or "connection" in exc_name_lower
+            or "network" in exc_name_lower
+        ):
+            logger.warning(
+                "Strict Cloudinary image verification failed for '%s': network/timeout error (%s)",
+                public_id,
+                exc_name,
+            )
+            return False, None, "cloudinary_network_error"
+        logger.warning(
+            "Strict Cloudinary image verification failed for '%s': API error (%s)",
+            public_id,
+            exc_name,
+        )
+        return False, None, "cloudinary_api_error"
+
+    if not isinstance(res, dict) or res.get("public_id") != public_id:
+        logger.warning(
+            "Strict Cloudinary image verification failed for '%s': unexpected API payload",
+            public_id,
+        )
+        return False, None, "cloudinary_unexpected_response"
+
+    actual_resource_type = res.get("resource_type")
+    if actual_resource_type is not None and actual_resource_type != "image":
+        logger.warning(
+            "Strict Cloudinary image verification failed for '%s': non-image resource_type '%s'",
+            public_id,
+            actual_resource_type,
+        )
+        return False, None, "cloudinary_invalid_resource_type"
+
+    try:
+        verified_url, _ = cloudinary.utils.cloudinary_url(
+            public_id,
+            secure=True,
+            quality="auto",
+            fetch_format="auto",
+            resource_type="image",
+        )
+    except Exception as exc:
+        logger.warning(
+            "Strict Cloudinary URL generation failed for '%s' (%s)",
+            public_id,
+            type(exc).__name__,
+        )
+        return False, None, "cloudinary_url_generation_failed"
+
+    if not verified_url or not verified_url.startswith("https://res.cloudinary.com/"):
+        return False, None, "cloudinary_url_generation_failed"
+
+    return True, verified_url, None
 
 
 def get_optimized_delivery_url(
@@ -750,6 +850,220 @@ SYSTEM_SHOWCASE_PIDS = {
 SYSTEM_VIDEO_PIDS = {
     "factbox/videos/yysipv6v94ru5c4uxmpu",
 }
+
+
+# ============================================================================
+# Media Harmonization Phase 2: Confirmed Obsolete-to-Replacement Mappings
+# ============================================================================
+
+HOME_PHOTO_RECONCILIATION_MAPPINGS: tuple[dict[str, Any], ...] = (
+    {
+        "display_order": 22,
+        "title": "Visual Storytelling Unit",
+        "old_public_id": "factbox/home_hero/ztowroteennxanfaz77q",
+        "new_public_id": "factbox/home_hero/gh9oyi8yzicb9a8myb3r",
+    },
+    {
+        "display_order": 16,
+        "title": "Community Consultation Forum",
+        "old_public_id": "factbox/home_hero/hcdz2x3fxtztfhkuvet9",
+        "new_public_id": "factbox/home_hero/egkekisvgqkhfzevfyvm",
+    },
+    {
+        "display_order": 4,
+        "title": "Camera Operations & Lighting",
+        "old_public_id": "factbox/home_hero/xfx85kgr4mjtucwdim4b",
+        "new_public_id": "factbox/home_hero/gk5kxanaxpc5ex6hhi0i",
+    },
+    {
+        "display_order": 5,
+        "title": "Community Dialogue",
+        "old_public_id": "factbox/home_hero/zswgxxhygc4unwibalsy",
+        "new_public_id": "factbox/home_hero/ted4vj2hmpgyhxegqskw",
+    },
+    {
+        "display_order": 12,
+        "title": "Empirical Fieldwork",
+        "old_public_id": "factbox/home_hero/hb8e8lltox5qgkw41uj0",
+        "new_public_id": "factbox/home_hero/bn7vasfbmfxmumrpitvp",
+    },
+)
+
+OBSOLETE_HOME_PHOTO_PIDS: dict[str, str] = {
+    item["old_public_id"]: item["new_public_id"]
+    for item in HOME_PHOTO_RECONCILIATION_MAPPINGS
+}
+
+
+def reconcile_home_photo_cloudinary_refs(apply: bool = False) -> dict[str, Any]:
+    """Safely reconcile obsolete HomePagePhoto Cloudinary references to verified replacements.
+
+    - Dry-run by default (apply=False performs zero database writes).
+    - Collects all matching records explicitly; duplicate title/slot or duplicate title
+      fallback matches are reported as ambiguous_duplicate_match and never modified.
+    - Strictly verifies current cloudinary_public_id matches expected old_public_id.
+    - Strictly verifies each replacement exists as resource_type='image' in Cloudinary
+      (failing closed on missing credentials, auth errors, timeouts, network errors, or
+      unexpected payloads).
+    - All-or-nothing atomicity: if any target fails pre-flight checks or Cloudinary
+      verification, the entire apply operation is aborted with zero database writes.
+    - Updates only cloudinary_public_id and secure_url inside a single transaction with
+      full rollback on failure, preserving all other metadata.
+    - Idempotent: records already holding the replacement public ID are safely skipped.
+    """
+    report: dict[str, Any] = {
+        "mode": "apply" if apply else "dry-run",
+        "updated": [],
+        "would_update": [],
+        "skipped": [],
+        "missing": [],
+        "failed": [],
+        "aborted": False,
+        "rolled_back": False,
+    }
+
+    pending_updates: list[tuple[HomePagePhoto, str, str, dict[str, Any]]] = []
+
+    for mapping in HOME_PHOTO_RECONCILIATION_MAPPINGS:
+        slot = mapping["display_order"]
+        title = mapping["title"]
+        old_pid = mapping["old_public_id"]
+        new_pid = mapping["new_public_id"]
+
+        # Collect all matching records explicitly to detect ambiguity before any decision
+        exact_matches = HomePagePhoto.query.filter_by(title=title, display_order=slot).all()
+        title_matches = HomePagePhoto.query.filter_by(title=title).all()
+
+        if len(exact_matches) > 1 or len(title_matches) > 1:
+            matched_rows = exact_matches if len(exact_matches) > 1 else title_matches
+            report["failed"].append({
+                "slot": slot,
+                "title": title,
+                "old_public_id": old_pid,
+                "new_public_id": new_pid,
+                "matched_count": len(matched_rows),
+                "reason": "ambiguous_duplicate_match",
+            })
+            continue
+
+        if len(exact_matches) == 1:
+            record = exact_matches[0]
+        elif len(title_matches) == 1:
+            record = title_matches[0]
+        else:
+            report["missing"].append({
+                "slot": slot,
+                "title": title,
+                "old_public_id": old_pid,
+                "new_public_id": new_pid,
+                "reason": "record_not_found",
+            })
+            continue
+
+        current_pid = record.cloudinary_public_id
+
+        if current_pid == new_pid:
+            report["skipped"].append({
+                "slot": slot,
+                "actual_slot": record.display_order,
+                "title": title,
+                "record_id": str(record.id),
+                "current_public_id": current_pid,
+                "new_public_id": new_pid,
+                "reason": "already_reconciled",
+            })
+            continue
+
+        if current_pid != old_pid:
+            report["skipped"].append({
+                "slot": slot,
+                "actual_slot": record.display_order,
+                "title": title,
+                "record_id": str(record.id),
+                "current_public_id": current_pid,
+                "expected_old_public_id": old_pid,
+                "new_public_id": new_pid,
+                "reason": "unexpected_public_id",
+            })
+            continue
+
+        # Ensure replacement public ID is not already assigned to another row
+        conflicting = (
+            HomePagePhoto.query.filter(
+                HomePagePhoto.cloudinary_public_id == new_pid,
+                HomePagePhoto.id != record.id,
+            ).first()
+        )
+        if conflicting is not None:
+            report["failed"].append({
+                "slot": slot,
+                "actual_slot": record.display_order,
+                "title": title,
+                "record_id": str(record.id),
+                "old_public_id": old_pid,
+                "new_public_id": new_pid,
+                "reason": "replacement_public_id_already_in_use",
+            })
+            continue
+
+        # Strictly verify replacement image exists in Cloudinary and generate verified URL
+        asset_exists, new_secure_url, verify_error = verify_cloudinary_image_asset(new_pid)
+        if not asset_exists or not new_secure_url:
+            report["failed"].append({
+                "slot": slot,
+                "actual_slot": record.display_order,
+                "title": title,
+                "record_id": str(record.id),
+                "old_public_id": old_pid,
+                "new_public_id": new_pid,
+                "reason": verify_error or "cloudinary_asset_not_found",
+            })
+            continue
+
+        entry = {
+            "slot": slot,
+            "actual_slot": record.display_order,
+            "title": title,
+            "record_id": str(record.id),
+            "old_public_id": old_pid,
+            "new_public_id": new_pid,
+            "new_secure_url": new_secure_url,
+        }
+
+        if apply:
+            pending_updates.append((record, new_pid, new_secure_url, entry))
+        else:
+            report["would_update"].append(entry)
+
+    # All-or-nothing atomicity: abort if ANY target failed pre-flight or Cloudinary verification
+    if apply and pending_updates:
+        if report["failed"]:
+            report["aborted"] = True
+            logger.warning(
+                "HomePagePhoto Cloudinary reconciliation aborted before DB write due to %d failure(s).",
+                len(report["failed"]),
+            )
+            return report
+
+        try:
+            for record, new_pid, new_secure_url, _ in pending_updates:
+                record.cloudinary_public_id = new_pid
+                record.secure_url = new_secure_url
+            db.session.commit()
+            report["updated"] = [entry for _, _, _, entry in pending_updates]
+        except Exception as exc:
+            db.session.rollback()
+            report["rolled_back"] = True
+            logger.error(
+                "HomePagePhoto Cloudinary reconciliation transaction failed and was rolled back (%s).",
+                type(exc).__name__,
+            )
+            for _, _, _, entry in pending_updates:
+                failed_entry = dict(entry)
+                failed_entry["reason"] = f"database_transaction_error: {type(exc).__name__}"
+                report["failed"].append(failed_entry)
+
+    return report
 
 
 def is_system_asset(public_id: str | None) -> bool:

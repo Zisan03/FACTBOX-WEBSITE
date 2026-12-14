@@ -370,7 +370,7 @@ def register_cli_commands(app: Flask):
         """
         from app.models.home_photo import HomePagePhoto
         from app.models.tombstone import MediaDeletionTombstone
-        from app.services.media import get_optimized_delivery_url
+        from app.services.media import OBSOLETE_HOME_PHOTO_PIDS, get_optimized_delivery_url
 
         photos_data = [
             {
@@ -396,14 +396,14 @@ def register_cli_commands(app: Flask):
             },
             {
                 "title": "Camera Operations & Lighting",
-                "cloudinary_public_id": "factbox/home_hero/xfx85kgr4mjtucwdim4b",
+                "cloudinary_public_id": "factbox/home_hero/gk5kxanaxpc5ex6hhi0i",
                 "alt_text": "Documentary camera operations and production still",
                 "caption": "Broadcast-grade camera equipment and specialized production units.",
                 "display_order": 4,
             },
             {
                 "title": "Community Dialogue",
-                "cloudinary_public_id": "factbox/home_hero/zswgxxhygc4unwibalsy",
+                "cloudinary_public_id": "factbox/home_hero/ted4vj2hmpgyhxegqskw",
                 "alt_text": "Documentary fieldwork and community storytelling",
                 "caption": "Participatory community media sessions documenting civic perspectives.",
                 "display_order": 5,
@@ -452,7 +452,7 @@ def register_cli_commands(app: Flask):
             },
             {
                 "title": "Empirical Fieldwork",
-                "cloudinary_public_id": "factbox/home_hero/hb8e8lltox5qgkw41uj0",
+                "cloudinary_public_id": "factbox/home_hero/bn7vasfbmfxmumrpitvp",
                 "alt_text": "Empirical research and investigative fieldwork on site",
                 "caption": "Evidence collection, survey facilitation, and documentary interviews.",
                 "display_order": 12,
@@ -483,7 +483,7 @@ def register_cli_commands(app: Flask):
             },
             {
                 "title": "Community Consultation Forum",
-                "cloudinary_public_id": "factbox/home_hero/hcdz2x3fxtztfhkuvet9",
+                "cloudinary_public_id": "factbox/home_hero/egkekisvgqkhfzevfyvm",
                 "alt_text": "Documentary dialogue session with local community stakeholders",
                 "caption": "Grassroots stakeholder forums capturing institutional feedback.",
                 "display_order": 16,
@@ -531,7 +531,7 @@ def register_cli_commands(app: Flask):
             },
             {
                 "title": "Visual Storytelling Unit",
-                "cloudinary_public_id": "factbox/home_hero/ztowroteennxanfaz77q",
+                "cloudinary_public_id": "factbox/home_hero/gh9oyi8yzicb9a8myb3r",
                 "alt_text": "Capturing documentary photography and field stories",
                 "caption": "Documenting the human impact behind institutional development initiatives.",
                 "display_order": 22,
@@ -664,15 +664,20 @@ def register_cli_commands(app: Flask):
                 preserved_existing += 1
 
             elif recs_with_title:
-                # No record currently holds target_pid. Update the existing title match and purge extras.
+                # No record currently holds target_pid. Keep the most recent title match and purge extras.
                 canonical = recs_with_title[0]
                 for extra in recs_with_title[1:]:
                     db.session.delete(extra)
                 db.session.flush()
 
-                canonical.cloudinary_public_id = target_pid
-                if not canonical.secure_url:
+                # Do not overwrite valid existing Cloudinary references unnecessarily.
+                # Only update when the stored public ID is empty or maps to this exact target replacement.
+                current_pid = (canonical.cloudinary_public_id or "").strip()
+                if not current_pid or OBSOLETE_HOME_PHOTO_PIDS.get(current_pid) == target_pid:
+                    canonical.cloudinary_public_id = target_pid
                     canonical.secure_url = secure_url
+                elif not canonical.secure_url:
+                    canonical.secure_url = get_optimized_delivery_url(current_pid)
                 # PRESERVE administrator caption, alt_text, display_order, and is_active!
                 preserved_existing += 1
 
@@ -690,11 +695,12 @@ def register_cli_commands(app: Flask):
                 db.session.add(photo)
                 count += 1
 
-        # Post-reconciliation safeguard: clean any remaining duplicate titles
+        # Post-reconciliation safeguard: clean duplicate titles ONLY within seeded_titles
+        seeded_titles = {p["title"] for p in photos_data}
         duplicate_titles = [
             t[0]
             for t in db.session.query(HomePagePhoto.title)
-            .filter(HomePagePhoto.title.isnot(None))
+            .filter(HomePagePhoto.title.in_(seeded_titles))
             .group_by(HomePagePhoto.title)
             .having(func.count(HomePagePhoto.id) > 1)
             .all()
@@ -718,6 +724,82 @@ def register_cli_commands(app: Flask):
             db.session.rollback()
             click.echo(f"Error seeding showcase photos: {e}", err=True)
             raise e
+
+    @app.cli.command("reconcile-home-photo-refs")
+    @click.option(
+        "--apply",
+        is_flag=True,
+        default=False,
+        help="Apply verified Cloudinary public ID updates to PostgreSQL (default is dry-run).",
+    )
+    def reconcile_home_photo_refs_command(apply: bool = False):
+        """Safely reconcile obsolete HomePagePhoto Cloudinary references to verified replacements.
+
+        Dry-run is the default and performs zero database writes.
+        Pass --apply to commit verified updates inside a single database transaction.
+        """
+        from app.services.media import reconcile_home_photo_cloudinary_refs
+
+        mode_label = "APPLY" if apply else "DRY-RUN (no database changes)"
+        click.echo(f"HomePagePhoto Cloudinary Reconciliation — Mode: {mode_label}")
+        click.echo("-" * 72)
+
+        report = reconcile_home_photo_cloudinary_refs(apply=apply)
+
+        for item in report["would_update"]:
+            click.echo(
+                f"  [WOULD UPDATE] slot={item['actual_slot']} '{item['title']}': "
+                f"{item['old_public_id']} -> {item['new_public_id']}"
+            )
+        for item in report["updated"]:
+            click.echo(
+                f"  [UPDATED]      slot={item['actual_slot']} '{item['title']}': "
+                f"{item['old_public_id']} -> {item['new_public_id']}"
+            )
+        for item in report["skipped"]:
+            click.echo(
+                f"  [SKIPPED]      slot={item['actual_slot']} '{item['title']}': "
+                f"current={item['current_public_id']} ({item['reason']})"
+            )
+        for item in report["missing"]:
+            click.echo(
+                f"  [MISSING]      slot={item['slot']} '{item['title']}': "
+                f"expected_old={item['old_public_id']} ({item['reason']})"
+            )
+        for item in report["failed"]:
+            click.echo(
+                f"  [FAILED]       slot={item.get('actual_slot', item['slot'])} '{item['title']}': "
+                f"target={item['new_public_id']} ({item['reason']})",
+                err=True,
+            )
+
+        click.echo("-" * 72)
+        if apply:
+            if report["aborted"]:
+                click.echo(
+                    "ABORTED: Pre-flight or Cloudinary verification failed; zero database changes were applied.",
+                    err=True,
+                )
+            click.echo(
+                f"Summary: updated={len(report['updated'])}, "
+                f"skipped={len(report['skipped'])}, "
+                f"missing={len(report['missing'])}, "
+                f"failed={len(report['failed'])}, "
+                f"aborted={report['aborted']}, "
+                f"rolled_back={report['rolled_back']}"
+            )
+        else:
+            click.echo(
+                f"Summary (dry-run): would_update={len(report['would_update'])}, "
+                f"skipped={len(report['skipped'])}, "
+                f"missing={len(report['missing'])}, "
+                f"failed={len(report['failed'])}"
+            )
+            if report["would_update"] and not report["failed"]:
+                click.echo("Re-run with --apply to commit these verified updates.")
+
+        if report["failed"] or report["aborted"] or report["rolled_back"]:
+            sys.exit(1)
 
     @app.cli.command("seed-homepage-video")
     @click.option(
