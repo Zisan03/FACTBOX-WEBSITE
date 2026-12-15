@@ -297,7 +297,7 @@
             </div>
 
             <!-- Quick Preview Button -->
-            <button type="button" onclick="openMediaPreview('{{ item.preview_url }}', '{{ item.media_type }}', '{{ item.title | escape }}')" style="position: absolute; bottom: 10px; right: 10px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 4px; padding: 5px 9px; font-size: 11px; font-weight: 600; cursor: pointer; backdrop-filter: blur(2px);">
+            <button type="button" onclick="openMediaPreview('{{ item.preview_url or '' }}', '{{ item.media_type }}', '{{ item.title | escape }}')" style="position: absolute; bottom: 10px; right: 10px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 4px; padding: 5px 9px; font-size: 11px; font-weight: 600; cursor: pointer; backdrop-filter: blur(2px);">
               🔍 Preview
             </button>
           </div>
@@ -509,17 +509,52 @@
 
 <!-- JavaScript Controls -->
 <script>
+  function isSafePreviewUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return false;
+    var trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+
+    if (trimmed.charAt(0) === '/') {
+      if (trimmed.indexOf('//') === 0 || trimmed.indexOf('/\\') === 0) {
+        return false;
+      }
+      try {
+        var rel = new URL(trimmed, window.location.origin);
+        return rel.origin === window.location.origin;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    try {
+      var parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function openMediaPreview(url, type, title) {
     var titleEl = document.getElementById('previewModalTitle');
     var container = document.getElementById('previewModalContainer');
     titleEl.textContent = title || 'Media Preview';
     container.innerHTML = '';
 
-    if (type === 'video') {
-      var isDirectVideo = url.indexOf('.mp4') !== -1 || url.indexOf('.webm') !== -1 || url.indexOf('cloudinary.com') !== -1;
-      if (isDirectVideo && url.indexOf('youtube') === -1) {
+    var safeUrl = (typeof url === 'string') ? url.trim() : '';
+
+    if (!isSafePreviewUrl(safeUrl)) {
+      var fallback = document.createElement('div');
+      fallback.style.padding = '40px 24px';
+      fallback.style.textAlign = 'center';
+      fallback.style.color = '#cbd5e1';
+      fallback.style.fontSize = '14px';
+      fallback.textContent = 'Preview is unavailable for this media asset.';
+      container.appendChild(fallback);
+    } else if (type === 'video') {
+      var isDirectVideo = safeUrl.indexOf('.mp4') !== -1 || safeUrl.indexOf('.webm') !== -1 || safeUrl.indexOf('cloudinary.com') !== -1;
+      if (isDirectVideo && safeUrl.indexOf('youtube') === -1) {
         var vid = document.createElement('video');
-        vid.src = url;
+        vid.src = safeUrl;
         vid.controls = true;
         vid.autoplay = true;
         vid.playsInline = true;
@@ -530,7 +565,7 @@
         container.appendChild(vid);
       } else {
         var iframe = document.createElement('iframe');
-        iframe.src = url;
+        iframe.src = safeUrl;
         iframe.style.width = '100%';
         iframe.style.height = '420px';
         iframe.style.border = 'none';
@@ -540,7 +575,7 @@
       }
     } else {
       var img = document.createElement('img');
-      img.src = url;
+      img.src = safeUrl;
       img.style.maxWidth = '100%';
       img.style.maxHeight = '70vh';
       img.style.objectFit = 'contain';

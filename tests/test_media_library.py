@@ -539,3 +539,199 @@ def test_17_media_library_query_count_bounded_and_batch_references(auth_client, 
     assert b"/static/img/factbox_logo.png?v=3.1" in home_resp.data
     assert b"/static/js/main.js?v=3.1" in home_resp.data
 
+
+def test_18_cloudinary_video_preview_uses_secure_url_and_video_jpg_thumbnail(auth_client, db_session):
+    """Cloudinary WebsiteMedia videos use secure_url for preview and video/jpg poster for thumbnail."""
+    video_pid = "factbox/videos/yysipv6v94ru5c4uxmpu"
+    video_secure_url = (
+        "https://res.cloudinary.com/qvv0ipup/video/upload/v1793829178/"
+        "factbox/videos/yysipv6v94ru5c4uxmpu.mp4"
+    )
+    reel = WebsiteMedia(
+        title="Strategic Storytelling Documentary Reel",
+        category="homepage_video",
+        media_type="video",
+        cloudinary_public_id=video_pid,
+        secure_url=video_secure_url,
+        youtube_video_id=None,
+        alt_text="34-second documentary reel",
+        status="active",
+        display_order=1,
+    )
+    db_session.add(reel)
+    db_session.commit()
+
+    captured_calls = []
+
+    def fake_delivery_url(public_id, **kwargs):
+        captured_calls.append((public_id, kwargs))
+        r_type = kwargs.get("resource_type", "image")
+        fmt = kwargs.get("fetch_format", "auto")
+        return f"https://res.cloudinary.com/testcloud/{r_type}/upload/f_{fmt}/{public_id}"
+
+    with patch("app.blueprints.admin.routes.get_optimized_delivery_url", side_effect=fake_delivery_url):
+        resp = auth_client.get("/admin/media-library?status=active&type=video")
+
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+
+    # Preview button must pass the Cloudinary secure_url, never 'None'
+    assert f"openMediaPreview('{video_secure_url}', 'video', 'Strategic Storytelling Documentary Reel')" in html
+    assert "openMediaPreview('None'" not in html
+
+    # Thumbnail must request resource_type='video' and fetch_format='jpg'
+    assert len(captured_calls) == 1
+    pid_arg, kwargs_arg = captured_calls[0]
+    assert pid_arg == video_pid
+    assert kwargs_arg["resource_type"] == "video"
+    assert kwargs_arg["fetch_format"] == "jpg"
+    assert kwargs_arg["width"] == 320
+    assert kwargs_arg["height"] == 220
+    assert kwargs_arg["crop"] == "fit"
+    assert f"https://res.cloudinary.com/testcloud/video/upload/f_jpg/{video_pid}" in html
+
+
+def test_19_cloudinary_video_without_secure_url_falls_back_to_video_delivery_url(auth_client, db_session):
+    """Cloudinary video lacking secure_url falls back to a generated Cloudinary video delivery URL."""
+    video_pid = "factbox/videos/fallback_reel_01"
+    reel = WebsiteMedia(
+        title="Fallback Cloudinary Reel",
+        category="homepage_video",
+        media_type="video",
+        cloudinary_public_id=video_pid,
+        secure_url=None,
+        youtube_video_id=None,
+        status="active",
+    )
+    db_session.add(reel)
+    db_session.commit()
+
+    def fake_delivery_url(public_id, **kwargs):
+        r_type = kwargs.get("resource_type", "image")
+        fmt = kwargs.get("fetch_format", "auto")
+        return f"https://res.cloudinary.com/testcloud/{r_type}/upload/f_{fmt}/{public_id}"
+
+    with patch("app.blueprints.admin.routes.get_optimized_delivery_url", side_effect=fake_delivery_url):
+        resp = auth_client.get("/admin/media-library?status=active&type=video")
+
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert f"openMediaPreview('https://res.cloudinary.com/testcloud/video/upload/f_auto/{video_pid}', 'video', 'Fallback Cloudinary Reel')" in html
+    assert "openMediaPreview('None'" not in html
+
+
+def test_20_youtube_video_preview_still_uses_embed_url(auth_client, db_session):
+    """YouTube WebsiteMedia videos continue using privacy-enhanced embed_url for preview."""
+    yt_video = WebsiteMedia(
+        title="YouTube Field Feature",
+        category="homepage_video",
+        media_type="video",
+        youtube_video_id="dQw4w9WgXcQ",
+        cloudinary_public_id=None,
+        secure_url=None,
+        status="active",
+    )
+    db_session.add(yt_video)
+    db_session.commit()
+
+    resp = auth_client.get("/admin/media-library?status=active&type=video")
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "openMediaPreview('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'video', 'YouTube Field Feature')" in html
+
+
+def test_21_missing_preview_url_does_not_render_none_literal(auth_client, db_session):
+    """Records with no preview URL render an empty string rather than 'None' and include JS fallback."""
+    orphan_vid = WebsiteMedia(
+        title="Unlinked Video Placeholder",
+        category="website_media",
+        media_type="video",
+        cloudinary_public_id=None,
+        secure_url=None,
+        youtube_video_id=None,
+        status="active",
+    )
+    db_session.add(orphan_vid)
+    db_session.commit()
+
+    resp = auth_client.get("/admin/media-library?status=active&type=video")
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "openMediaPreview('', 'video', 'Unlinked Video Placeholder')" in html
+    assert "openMediaPreview('None'" not in html
+    assert "Preview is unavailable for this media asset." in html
+
+
+def test_22_website_media_image_preview_and_thumbnail_unchanged(auth_client, db_session):
+    """Existing WebsiteMedia image preview and image thumbnail generation remain unchanged."""
+    img_pid = "factbox/brand/official_mark"
+    img_url = "https://res.cloudinary.com/qvv0ipup/image/upload/v1/factbox/brand/official_mark.png"
+    img = WebsiteMedia(
+        title="Official Brand Mark",
+        category="brand_asset",
+        media_type="image",
+        cloudinary_public_id=img_pid,
+        secure_url=img_url,
+        status="active",
+    )
+    db_session.add(img)
+    db_session.commit()
+
+    captured_calls = []
+
+    def fake_delivery_url(public_id, **kwargs):
+        captured_calls.append((public_id, kwargs))
+        return f"https://res.cloudinary.com/testcloud/image/upload/c_fit,w_320/{public_id}"
+
+    with patch("app.blueprints.admin.routes.get_optimized_delivery_url", side_effect=fake_delivery_url):
+        resp = auth_client.get("/admin/media-library?status=active&type=image")
+
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert f"openMediaPreview('{img_url}', 'image', 'Official Brand Mark')" in html
+    assert len(captured_calls) == 1
+    assert captured_calls[0][0] == img_pid
+    assert "resource_type" not in captured_calls[0][1]
+    assert "fetch_format" not in captured_calls[0][1]
+
+
+def test_23_preview_modal_url_validator_rejects_unsafe_patterns(auth_client, db_session):
+    """Media library template enforces strict HTTPS / same-origin preview URL validation."""
+    resp = auth_client.get("/admin/media-library")
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+
+    # Strict validator helper must be present and invoked by openMediaPreview
+    assert "function isSafePreviewUrl(rawUrl)" in html
+    assert "if (!isSafePreviewUrl(safeUrl))" in html
+    # Rejects protocol-relative '//' and '/\' paths and requires 'https:' for external URLs
+    assert "trimmed.indexOf('//') === 0" in html
+    assert "trimmed.indexOf('/\\\\') === 0" in html
+    assert "parsed.protocol === 'https:' && Boolean(parsed.hostname)" in html
+    # Must no longer allow insecure external http:// URLs
+    assert "safeUrl.indexOf('http://') === 0" not in html
+
+
+def test_24_offline_cloudinary_sdk_video_poster_url_contract(app, monkeypatch):
+    """Offline Cloudinary SDK contract test: video poster URL uses /video/upload/ with f_jpg."""
+    from app.services.media import get_optimized_delivery_url
+
+    monkeypatch.setitem(app.config, "CLOUDINARY_CLOUD_NAME", "testcloud")
+    monkeypatch.setitem(app.config, "CLOUDINARY_API_KEY", "dummy_key")
+    monkeypatch.setitem(app.config, "CLOUDINARY_API_SECRET", "dummy_secret")
+
+    with app.app_context():
+        poster_url = get_optimized_delivery_url(
+            "factbox/videos/yysipv6v94ru5c4uxmpu",
+            width=320,
+            height=220,
+            crop="fit",
+            resource_type="video",
+            fetch_format="jpg",
+        )
+
+    assert poster_url == (
+        "https://res.cloudinary.com/testcloud/video/upload/"
+        "c_fit,f_jpg,h_220,q_auto,w_320/v1/factbox/videos/yysipv6v94ru5c4uxmpu"
+    )
+

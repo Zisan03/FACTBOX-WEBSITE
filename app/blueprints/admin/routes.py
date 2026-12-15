@@ -1658,10 +1658,34 @@ def media_library():
         thumb = None
         if wm.media_type == "video" and wm.youtube_video_id:
             thumb = get_youtube_thumbnail_url(wm.youtube_video_id)
+        elif wm.media_type == "video" and wm.cloudinary_public_id:
+            thumb = get_optimized_delivery_url(
+                wm.cloudinary_public_id,
+                width=320,
+                height=220,
+                crop="fit",
+                resource_type="video",
+                fetch_format="jpg",
+            )
         elif wm.cloudinary_public_id:
             thumb = get_optimized_delivery_url(wm.cloudinary_public_id, width=320, height=220, crop="fit")
         elif wm.secure_url:
             thumb = wm.secure_url
+
+        if wm.media_type == "video":
+            if wm.youtube_video_id:
+                preview_url = wm.embed_url
+            elif wm.secure_url:
+                preview_url = wm.secure_url
+            elif wm.cloudinary_public_id:
+                preview_url = get_optimized_delivery_url(
+                    wm.cloudinary_public_id,
+                    resource_type="video",
+                )
+            else:
+                preview_url = None
+        else:
+            preview_url = wm.secure_url
 
         cat_label = {
             "brand_asset": "Official Brand Asset",
@@ -1684,7 +1708,7 @@ def media_library():
             "category_label": cat_label,
             "status": wm.status,
             "thumbnail_url": thumb,
-            "preview_url": wm.embed_url if wm.media_type == "video" else wm.secure_url,
+            "preview_url": preview_url,
             "alt_text": wm.alt_text,
             "caption": wm.caption,
             "created_at": wm.created_at,
