@@ -22,14 +22,17 @@
     </p>
 
     <!-- Asset Preview Header Card -->
+    {% set preview_url = item.secure_url if (item.secure_url is defined and item.secure_url) else (item.logo_secure_url if (item.logo_secure_url is defined and item.logo_secure_url) else '') %}
+    {% set display_title = item.title if (item.title is defined and item.title) else (item.name if (item.name is defined and item.name) else (item.alt_text if (item.alt_text is defined and item.alt_text) else 'Media Asset')) %}
+    {% set public_id = item.cloudinary_public_id if (item.cloudinary_public_id is defined and item.cloudinary_public_id) else (item.logo_cloudinary_public_id if (item.logo_cloudinary_public_id is defined and item.logo_cloudinary_public_id) else '') %}
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: var(--radius-md); padding: 14px 18px; display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
-      {% if item_type == 'portfolio_video' or (item_type == 'website_media' and item.media_type == 'video') %}
+      {% if item_type == 'portfolio_video' or (item_type == 'website_media' and item.media_type is defined and item.media_type == 'video') %}
         <div style="width: 80px; height: 56px; border-radius: var(--radius-sm); overflow: hidden; background: #000; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 20px;">
           ▶
         </div>
-      {% elif item.secure_url or getattr(item, 'logo_secure_url', None) %}
+      {% elif preview_url %}
         <div style="width: 80px; height: 56px; border-radius: var(--radius-sm); overflow: hidden; background: #000; flex-shrink: 0; border: 1px solid #cbd5e1;">
-          <img src="{{ item.secure_url or item.logo_secure_url }}" alt="" style="width: 100%; height: 100%; object-fit: cover;">
+          <img src="{{ preview_url }}" alt="" style="width: 100%; height: 100%; object-fit: cover;">
         </div>
       {% endif %}
       <div style="overflow: hidden;">
@@ -37,11 +40,11 @@
           {{ item_type.replace('_', ' ').title() }}
         </div>
         <div style="font-weight: 700; font-size: 14px; color: var(--color-text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-          {{ getattr(item, 'title', None) or getattr(item, 'name', None) or getattr(item, 'alt_text', 'Media Asset') }}
+          {{ display_title }}
         </div>
-        {% if getattr(item, 'cloudinary_public_id', None) or getattr(item, 'logo_cloudinary_public_id', None) %}
+        {% if public_id %}
           <div style="font-size: 11px; font-family: monospace; color: var(--color-text-muted);">
-            {{ item.cloudinary_public_id or item.logo_cloudinary_public_id }}
+            {{ public_id }}
           </div>
         {% endif %}
       </div>

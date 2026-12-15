@@ -735,3 +735,193 @@ def test_24_offline_cloudinary_sdk_video_poster_url_contract(app, monkeypatch):
         "c_fit,f_jpg,h_220,q_auto,w_320/v1/factbox/videos/yysipv6v94ru5c4uxmpu"
     )
 
+
+def test_25_edit_home_photo_page_renders_and_submits(auth_client, db_session):
+    """Homepage photo Edit page returns HTTP 200 and preserves edit form submission."""
+    hp = HomePagePhoto(
+        title="Turkana Wind Horizon",
+        caption="Opening documentary hero frame",
+        cloudinary_public_id="factbox/home_hero/turkana_horizon",
+        secure_url="https://res.cloudinary.com/factbox/image/upload/v1/factbox/home_hero/turkana_horizon.jpg",
+        alt_text="Wind turbines across Turkana landscape",
+        display_order=2,
+        is_active=True,
+    )
+    db_session.add(hp)
+    db_session.commit()
+
+    get_resp = auth_client.get(f"/admin/media-library/home_photo/{hp.id}/edit")
+    assert get_resp.status_code == 200
+    html = get_resp.data.decode("utf-8")
+    assert "Edit Media Details" in html
+    assert "Turkana Wind Horizon" in html
+    assert "factbox/home_hero/turkana_horizon" in html
+    assert hp.secure_url in html
+    assert 'name="title"' in html
+    assert 'name="alt_text"' in html
+    assert 'name="caption"' in html
+    assert 'name="display_order"' in html
+
+    post_resp = auth_client.post(
+        f"/admin/media-library/home_photo/{hp.id}/edit",
+        data={
+            "title": "Turkana Wind Horizon Updated",
+            "alt_text": "Updated Turkana wind alt text",
+            "caption": "Updated hero caption",
+            "display_order": "4",
+        },
+        follow_redirects=True,
+    )
+    assert post_resp.status_code == 200
+
+    updated = db_session.get(HomePagePhoto, hp.id)
+    assert updated.title == "Turkana Wind Horizon Updated"
+    assert updated.alt_text == "Updated Turkana wind alt text"
+    assert updated.caption == "Updated hero caption"
+    assert updated.display_order == 4
+
+
+def test_26_edit_website_media_image_page_returns_200(auth_client, db_session):
+    """WebsiteMedia image Edit page returns HTTP 200 with preview and editable fields."""
+    img = WebsiteMedia(
+        title="Official Brand Banner",
+        category="brand_asset",
+        media_type="image",
+        cloudinary_public_id="factbox/brand/official_banner",
+        secure_url="https://res.cloudinary.com/factbox/image/upload/v1/factbox/brand/official_banner.png",
+        alt_text="Fact Box Consult official banner",
+        caption="Primary visual banner",
+        status="active",
+        display_order=1,
+    )
+    db_session.add(img)
+    db_session.commit()
+
+    resp = auth_client.get(f"/admin/media-library/website_media/{img.id}/edit")
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "Official Brand Banner" in html
+    assert "factbox/brand/official_banner" in html
+    assert img.secure_url in html
+    assert 'name="title"' in html
+    assert 'name="alt_text"' in html
+    assert 'name="caption"' in html
+    assert 'name="display_order"' in html
+
+
+def test_27_edit_website_media_video_page_returns_200(auth_client, db_session):
+    """WebsiteMedia video Edit page returns HTTP 200 with video preview badge and editable fields."""
+    vid = WebsiteMedia(
+        title="Homepage Documentary Reel",
+        category="homepage_video",
+        media_type="video",
+        cloudinary_public_id="factbox/videos/doc_reel_edit_test",
+        secure_url="https://res.cloudinary.com/factbox/video/upload/v1/factbox/videos/doc_reel_edit_test.mp4",
+        alt_text="Documentary highlight reel",
+        caption="Featured homepage reel",
+        status="active",
+        display_order=0,
+    )
+    db_session.add(vid)
+    db_session.commit()
+
+    resp = auth_client.get(f"/admin/media-library/website_media/{vid.id}/edit")
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "Homepage Documentary Reel" in html
+    assert "factbox/videos/doc_reel_edit_test" in html
+    assert "▶" in html
+    assert 'name="title"' in html
+    assert 'name="alt_text"' in html
+    assert 'name="caption"' in html
+    assert 'name="display_order"' in html
+
+
+def test_28_edit_page_handles_missing_optional_attributes_and_title_fallbacks(
+    auth_client, sample_project, db_session
+):
+    """Edit template safely renders records with missing optional attributes and applies title fallback order."""
+    # 1. HomePagePhoto with title=None -> falls back to alt_text
+    hp_no_title = HomePagePhoto(
+        title=None,
+        caption=None,
+        cloudinary_public_id="factbox/home_hero/no_title_photo",
+        secure_url="https://res.cloudinary.com/factbox/image/upload/v1/factbox/home_hero/no_title_photo.jpg",
+        alt_text="Fallback Alt Text Hero",
+        is_active=True,
+    )
+    # 2. HomePagePhoto with empty title and empty alt_text -> falls back to 'Media Asset'
+    hp_empty = HomePagePhoto(
+        title="",
+        caption=None,
+        cloudinary_public_id="factbox/home_hero/empty_labels_photo",
+        secure_url="https://res.cloudinary.com/factbox/image/upload/v1/factbox/home_hero/empty_labels_photo.jpg",
+        alt_text="",
+        is_active=True,
+    )
+    # 3. WebsiteMedia with optional fields missing (no secure_url, no public_id, no alt_text, empty title)
+    wm_minimal = WebsiteMedia(
+        title="",
+        category="website_media",
+        media_type="image",
+        cloudinary_public_id=None,
+        secure_url=None,
+        alt_text=None,
+        caption=None,
+        status="unpublished",
+    )
+    # 4. PartnerLogo (uses name, logo_secure_url, logo_cloudinary_public_id; no title/secure_url/cloudinary_public_id)
+    partner = PartnerLogo(
+        name="UNEP Regional Office",
+        logo_cloudinary_public_id="factbox/partners/unep_logo",
+        logo_secure_url="https://res.cloudinary.com/factbox/image/upload/v1/factbox/partners/unep_logo.png",
+        alt_text="UNEP partner logo",
+        website_url="https://www.unep.org",
+        is_published=True,
+    )
+    # 5. PortfolioImage (no title or name attribute -> falls back to alt_text)
+    proj_img = PortfolioImage(
+        project_id=sample_project.id,
+        cloudinary_public_id="factbox/portfolio/turkana_still_01",
+        secure_url="https://res.cloudinary.com/factbox/image/upload/v1/factbox/portfolio/turkana_still_01.jpg",
+        alt_text="Turkana field interview still",
+        caption=None,
+    )
+    # 6. PortfolioVideo (no secure_url, no cloudinary_public_id, no alt_text)
+    proj_vid = PortfolioVideo(
+        project_id=sample_project.id,
+        title="Turkana Field Video",
+        youtube_video_id="dQw4w9WgXcQ",
+        display_order=0,
+    )
+    db_session.add_all([hp_no_title, hp_empty, wm_minimal, partner, proj_img, proj_vid])
+    db_session.commit()
+
+    resp_hp_no_title = auth_client.get(f"/admin/media-library/home_photo/{hp_no_title.id}/edit")
+    assert resp_hp_no_title.status_code == 200
+    assert "Fallback Alt Text Hero" in resp_hp_no_title.data.decode("utf-8")
+
+    resp_hp_empty = auth_client.get(f"/admin/media-library/home_photo/{hp_empty.id}/edit")
+    assert resp_hp_empty.status_code == 200
+    assert "Media Asset" in resp_hp_empty.data.decode("utf-8")
+
+    resp_wm_minimal = auth_client.get(f"/admin/media-library/website_media/{wm_minimal.id}/edit")
+    assert resp_wm_minimal.status_code == 200
+    assert "Media Asset" in resp_wm_minimal.data.decode("utf-8")
+
+    resp_partner = auth_client.get(f"/admin/media-library/partner_logo/{partner.id}/edit")
+    assert resp_partner.status_code == 200
+    partner_html = resp_partner.data.decode("utf-8")
+    assert "UNEP Regional Office" in partner_html
+    assert "factbox/partners/unep_logo" in partner_html
+    assert partner.logo_secure_url in partner_html
+    assert 'name="website_url"' in partner_html
+
+    resp_proj_img = auth_client.get(f"/admin/media-library/portfolio_image/{proj_img.id}/edit")
+    assert resp_proj_img.status_code == 200
+    assert "Turkana field interview still" in resp_proj_img.data.decode("utf-8")
+
+    resp_proj_vid = auth_client.get(f"/admin/media-library/portfolio_video/{proj_vid.id}/edit")
+    assert resp_proj_vid.status_code == 200
+    assert "Turkana Field Video" in resp_proj_vid.data.decode("utf-8")
+
