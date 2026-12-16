@@ -22,6 +22,7 @@ from app.models.home_photo import HomePagePhoto
 from app.models.content import PartnerLogo
 from app.models.media import WebsiteMedia
 from app.models.tombstone import MediaDeletionTombstone
+from app.services.url_validation import validate_external_url, URLValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -523,15 +524,12 @@ def delete_portfolio_image_safely(
     )
     db.session.add(tombstone)
 
-    # Check for other records pointing to the same Cloudinary public ID
-    other_references = count_cloudinary_references(public_id, exclude_portfolio_image_id=image_record.id)
-
     db.session.delete(image_record)
     db.session.commit()
 
-    # Only destroy from Cloudinary if no other DB record references it and not a system asset
-    if destroy_cloudinary and other_references == 0 and not is_system_asset(public_id):
-        delete_image_from_cloudinary(public_id)
+    # Only destroy from Cloudinary if unshared across all tables and not a protected system asset
+    if destroy_cloudinary:
+        delete_cloudinary_asset_if_safe(public_id, resource_type="image")
 
     return True
 
@@ -677,14 +675,13 @@ def delete_website_media_safely(
     )
     db.session.add(tombstone)
 
-    references = count_cloudinary_references(public_id, exclude_website_media_id=media.id) if public_id else 0
+    res_type = "video" if media.media_type == "video" else "image"
 
     db.session.delete(media)
     db.session.commit()
 
-    if public_id and destroy_cloudinary and references == 0 and not is_system_asset(public_id):
-        res_type = "video" if media.media_type == "video" else "image"
-        delete_image_from_cloudinary(public_id, resource_type=res_type)
+    if public_id and destroy_cloudinary:
+        delete_cloudinary_asset_if_safe(public_id, resource_type=res_type)
 
     return True
 
@@ -1068,13 +1065,86 @@ def reconcile_home_photo_cloudinary_refs(apply: bool = False) -> dict[str, Any]:
 
 def is_system_asset(public_id: str | None) -> bool:
     """Check if public ID belongs to curated initial showcase, partner, or video assets."""
-    if not public_id:
+    if not public_id or not isinstance(public_id, str):
+        return False
+    pid = public_id.strip()
+    if not pid:
         return False
     return (
-        public_id in SYSTEM_SHOWCASE_PIDS
-        or public_id in SYSTEM_PARTNER_LOGO_PIDS
-        or public_id in SYSTEM_VIDEO_PIDS
+        pid in SYSTEM_SHOWCASE_PIDS
+        or pid in SYSTEM_PARTNER_LOGO_PIDS
+        or pid in SYSTEM_VIDEO_PIDS
     )
+
+
+def delete_cloudinary_asset_if_safe(
+    public_id: str | None,
+    resource_type: str = "image",
+    *,
+    exclude_home_photo_id: Any = None,
+    exclude_partner_logo_id: Any = None,
+    exclude_portfolio_image_id: Any = None,
+    exclude_website_media_id: Any = None,
+) -> bool:
+    """Delete a Cloudinary asset only if unshared across all DB tables and not a protected system asset.
+
+    Centralized protection boundary:
+    - Normalizes and validates the Cloudinary public ID.
+    - Preserves all protected system assets (SYSTEM_SHOWCASE_PIDS, SYSTEM_PARTNER_LOGO_PIDS, SYSTEM_VIDEO_PIDS).
+    - Preserves any asset still referenced by HomePagePhoto, PartnerLogo, PortfolioImage, or WebsiteMedia.
+    - Supports both 'image' and 'video' resource types.
+    - Logs skipped deletions and failed remote operations without raising.
+    """
+    if not public_id or not isinstance(public_id, str):
+        return False
+
+    pid = public_id.strip()
+    if not pid:
+        return False
+
+    if resource_type not in ("image", "video"):
+        logger.warning(
+            "Skipping Cloudinary deletion for '%s': unsupported resource_type '%s'.",
+            pid,
+            resource_type,
+        )
+        return False
+
+    if is_system_asset(pid):
+        logger.info(
+            "Preserving protected system Cloudinary asset '%s' (resource_type=%s).",
+            pid,
+            resource_type,
+        )
+        return False
+
+    remaining_refs = count_cloudinary_references(
+        pid,
+        exclude_home_photo_id=exclude_home_photo_id,
+        exclude_partner_logo_id=exclude_partner_logo_id,
+        exclude_portfolio_image_id=exclude_portfolio_image_id,
+        exclude_website_media_id=exclude_website_media_id,
+    )
+    if remaining_refs > 0:
+        logger.info(
+            "Preserving shared Cloudinary asset '%s' (%d remaining DB reference(s)).",
+            pid,
+            remaining_refs,
+        )
+        return False
+
+    if resource_type == "image":
+        deleted = delete_image_from_cloudinary(pid)
+    else:
+        deleted = delete_image_from_cloudinary(pid, resource_type=resource_type)
+
+    if not deleted:
+        logger.warning(
+            "Cloudinary deletion did not succeed for unreferenced asset '%s' (resource_type=%s).",
+            pid,
+            resource_type,
+        )
+    return deleted
 
 
 def delete_home_page_photo_safely(
@@ -1123,17 +1193,14 @@ def delete_home_page_photo_safely(
         )
         db.session.add(tombstone)
 
-    # 3. Check references across PostgreSQL
-    references = count_cloudinary_references(public_id, exclude_home_photo_id=photo.id)
-
-    # 4. Remove database record
+    # 3. Remove database record
     db.session.delete(photo)
     db.session.commit()
 
-    # 5. Cloudinary asset lifecycle rules (Pillar 5):
+    # 4. Cloudinary asset lifecycle rules (Pillar 5):
     # Only destroy if explicitly requested AND unshared AND not a protected system showcase asset
-    if destroy_cloudinary and references == 0 and not is_system_asset(public_id):
-        delete_image_from_cloudinary(public_id)
+    if destroy_cloudinary:
+        delete_cloudinary_asset_if_safe(public_id, resource_type="image")
 
     return True
 
@@ -1157,6 +1224,11 @@ def save_partner_logo_safely(
     if not alt_text or not alt_text.strip():
         raise MediaValidationError("Alt text is required for accessibility and SEO.")
 
+    try:
+        clean_website_url = validate_external_url(website_url)
+    except URLValidationError as exc:
+        raise MediaValidationError(str(exc)) from exc
+
     upload_meta = upload_image_to_cloudinary(file_storage, folder="factbox/partner_logos")
     public_id = upload_meta["public_id"]
 
@@ -1164,7 +1236,7 @@ def save_partner_logo_safely(
         name=name.strip(),
         logo_cloudinary_public_id=public_id,
         logo_secure_url=upload_meta["secure_url"],
-        website_url=website_url.strip() if website_url else None,
+        website_url=clean_website_url,
         alt_text=alt_text.strip(),
         display_order=max(0, display_order),
         is_published=is_published,
@@ -1230,16 +1302,13 @@ def delete_partner_logo_safely(
         )
         db.session.add(tombstone)
 
-    # 3. Check references across PostgreSQL
-    references = count_cloudinary_references(public_id, exclude_partner_logo_id=logo.id)
-
-    # 4. Remove database record
+    # 3. Remove database record
     db.session.delete(logo)
     db.session.commit()
 
-    # 5. Cloudinary asset lifecycle rules (Pillar 5):
-    if destroy_cloudinary and references == 0 and not is_system_asset(public_id):
-        delete_image_from_cloudinary(public_id)
+    # 4. Cloudinary asset lifecycle rules (Pillar 5):
+    if destroy_cloudinary:
+        delete_cloudinary_asset_if_safe(public_id, resource_type="image")
 
     return True
 
@@ -1296,11 +1365,19 @@ def restore_deleted_media(tombstone_id: Any) -> Tuple[bool, str]:
             db.session.commit()
             return True, f"Partner logo '{existing.name}' is already present in the library."
 
+        try:
+            clean_website_url = validate_external_url(data.get("website_url"))
+        except URLValidationError as exc:
+            return (
+                False,
+                f"Cannot restore '{tombstone.title_or_name}': Stored website URL failed validation ({exc}).",
+            )
+
         logo = PartnerLogo(
             name=data.get("name") or tombstone.title_or_name,
             logo_cloudinary_public_id=pid,
             logo_secure_url=data.get("logo_secure_url"),
-            website_url=data.get("website_url"),
+            website_url=clean_website_url,
             alt_text=data.get("alt_text") or "Restored partner logo",
             display_order=data.get("display_order", 0),
             is_published=False,  # Restored as unpublished for safety

@@ -1306,7 +1306,7 @@ def create_app(config_name: str | None = None) -> Flask:
         try:
             from app.models.content import PartnerLogo
             logos = (
-                PartnerLogo.query.filter_by(is_published=True)
+                PartnerLogo.query.filter_by(is_published=True, is_archived=False)
                 .order_by(PartnerLogo.display_order.asc(), PartnerLogo.created_at.asc())
                 .all()
             )
@@ -1329,7 +1329,7 @@ def create_app(config_name: str | None = None) -> Flask:
             if not hasattr(g, "_cached_showcase_photos"):
                 try:
                     photos = (
-                        HomePagePhoto.query.filter_by(is_active=True)
+                        HomePagePhoto.query.filter_by(is_active=True, is_archived=False)
                         .order_by(HomePagePhoto.display_order.asc(), HomePagePhoto.created_at.asc())
                         .all()
                     )
@@ -1353,6 +1353,11 @@ def create_app(config_name: str | None = None) -> Flask:
     def org_slug_filter(value):
         from app.constants import get_org_slug
         return get_org_slug(value)
+
+    @app.template_filter("safe_external_url")
+    def safe_external_url_filter(value):
+        from app.services.url_validation import safe_external_url
+        return safe_external_url(value)
 
 
     # Configure logging, error handlers, and security headers

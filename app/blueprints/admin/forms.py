@@ -23,6 +23,7 @@ from wtforms.validators import (
     ValidationError,
     EqualTo,
 )
+from app.services.url_validation import ExternalURLValidator
 
 EMAIL_REGEX = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 SLUG_REGEX = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -419,8 +420,7 @@ class PartnerLogoUploadForm(FlaskForm):
     website_url = StringField(
         "Organization Website URL (Optional)",
         validators=[
-            Optional(),
-            Length(max=500),
+            ExternalURLValidator(max_length=500),
         ],
     )
     alt_text = StringField(
@@ -456,8 +456,7 @@ class PartnerLogoEditForm(FlaskForm):
     website_url = StringField(
         "Organization Website URL (Optional)",
         validators=[
-            Optional(),
-            Length(max=500),
+            ExternalURLValidator(max_length=500),
         ],
     )
     alt_text = StringField(
@@ -524,7 +523,7 @@ class MediaLibraryUploadForm(FlaskForm):
     )
     website_url = StringField(
         "External Website URL (for Partner Logos)",
-        validators=[Optional(), Length(max=500)],
+        validators=[ExternalURLValidator(max_length=500)],
     )
     image_file = FileField(
         "Image File",
@@ -568,7 +567,7 @@ class MediaLibraryEditForm(FlaskForm):
     )
     website_url = StringField(
         "External Website URL (Optional)",
-        validators=[Optional(), Length(max=500)],
+        validators=[ExternalURLValidator(max_length=500)],
     )
     display_order = IntegerField(
         "Display Order",

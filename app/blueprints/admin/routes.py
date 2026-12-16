@@ -73,6 +73,7 @@ from app.services.media import (
     restore_deleted_media,
     upload_image_to_cloudinary,
     delete_image_from_cloudinary,
+    delete_cloudinary_asset_if_safe,
     get_optimized_delivery_url,
     check_cloudinary_asset_exists,
     count_cloudinary_references,
@@ -81,6 +82,7 @@ from app.services.media import (
     CloudinaryUploadError,
 )
 from app.services.email import process_enquiry_notification, send_password_reset_email
+from app.services.url_validation import validate_external_url
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -256,11 +258,11 @@ def dashboard():
     pending_notifications = Enquiry.query.filter_by(notification_status="pending").count()
     failed_notifications = Enquiry.query.filter_by(notification_status="failed").count()
 
-    total_home_photos = HomePagePhoto.query.count()
-    active_home_photos = HomePagePhoto.query.filter_by(is_active=True).count()
+    total_home_photos = HomePagePhoto.query.filter_by(is_archived=False).count()
+    active_home_photos = HomePagePhoto.query.filter_by(is_active=True, is_archived=False).count()
 
-    total_partner_logos = PartnerLogo.query.count()
-    published_partner_logos = PartnerLogo.query.filter_by(is_published=True).count()
+    total_partner_logos = PartnerLogo.query.filter_by(is_archived=False).count()
+    published_partner_logos = PartnerLogo.query.filter_by(is_published=True, is_archived=False).count()
 
     total_media = (
         HomePagePhoto.query.count()
@@ -604,21 +606,29 @@ def toggle_project_status(project_id):
 @admin_bp.route("/projects/<uuid:project_id>/delete", methods=["POST"])
 @login_required
 def delete_project(project_id):
-    """Delete a project and its associated Cloudinary assets cleanly."""
+    """Delete a project and safely clean up unshared, non-system Cloudinary assets."""
     project = db.get_or_404(PortfolioProject, project_id)
     title = project.title
 
-    # Snapshot public IDs before cascade delete
-    images_to_check = [img.cloudinary_public_id for img in project.images]
+    # Snapshot unique public IDs before cascade delete
+    images_to_check = list(
+        dict.fromkeys(
+            img.cloudinary_public_id
+            for img in project.images
+            if img.cloudinary_public_id
+        )
+    )
 
-    db.session.delete(project)
-    db.session.commit()
+    try:
+        db.session.delete(project)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
 
-    # Clean up Cloudinary assets if not referenced by any other record
+    # Only after DB commit succeeds, safely remove unshared, non-system Cloudinary assets
     for public_id in images_to_check:
-        remaining = PortfolioImage.query.filter_by(cloudinary_public_id=public_id).first()
-        if not remaining:
-            delete_image_from_cloudinary(public_id)
+        delete_cloudinary_asset_if_safe(public_id, resource_type="image")
 
     log_admin_audit("delete_project", "portfolio_project", project_id, {"title": title})
     flash(f"Project '{title}' and all associated media have been deleted.", "success")
@@ -704,12 +714,16 @@ def edit_project_image(project_id, image_id):
 @admin_bp.route("/projects/<uuid:project_id>/images/<uuid:image_id>/delete", methods=["POST"])
 @login_required
 def delete_project_image(project_id, image_id):
-    """Delete an image and purge external asset if unshared."""
+    """Delete an image belonging to the specified project and purge external asset if unshared."""
     project = db.get_or_404(PortfolioProject, project_id)
-    success = delete_portfolio_image_safely(image_id)
+    image = PortfolioImage.query.filter_by(id=image_id, project_id=project.id).first_or_404()
+    success = delete_portfolio_image_safely(
+        image.id,
+        admin_email=current_user.email if hasattr(current_user, "email") else None,
+    )
     if success:
-        log_admin_audit("delete_image", "portfolio_image", image_id, {"project_id": str(project.id)})
-        flash("Image removed from project and cleaned from Cloudinary.", "success")
+        log_admin_audit("delete_image", "portfolio_image", image.id, {"project_id": str(project.id)})
+        flash("Image removed from project.", "success")
     else:
         flash("Image could not be found.", "error")
 
@@ -1017,14 +1031,16 @@ def retry_enquiry_notification(enquiry_id):
 @admin_bp.route("/home-photos")
 @login_required
 def list_home_photos():
-    """List hero background slideshow photos with active and reserve filtering."""
+    """List hero background slideshow photos with active, reserve, and archived filtering."""
     status_filter = request.args.get("status", "all")
     query = HomePagePhoto.query
 
     if status_filter == "active":
-        query = query.filter_by(is_active=True)
+        query = query.filter_by(is_active=True, is_archived=False)
     elif status_filter == "reserve":
-        query = query.filter_by(is_active=False)
+        query = query.filter_by(is_active=False, is_archived=False)
+    elif status_filter == "archived":
+        query = query.filter_by(is_archived=True)
 
     photos = query.order_by(
         HomePagePhoto.display_order.asc(),
@@ -1032,8 +1048,9 @@ def list_home_photos():
     ).all()
 
     total_count = HomePagePhoto.query.count()
-    active_count = HomePagePhoto.query.filter_by(is_active=True).count()
-    reserve_count = HomePagePhoto.query.filter_by(is_active=False).count()
+    active_count = HomePagePhoto.query.filter_by(is_active=True, is_archived=False).count()
+    reserve_count = HomePagePhoto.query.filter_by(is_active=False, is_archived=False).count()
+    archived_count = HomePagePhoto.query.filter_by(is_archived=True).count()
     tombstones = (
         MediaDeletionTombstone.query.filter_by(asset_type="home_page_photo")
         .order_by(MediaDeletionTombstone.deleted_at.desc())
@@ -1049,6 +1066,7 @@ def list_home_photos():
         total_count=total_count,
         active_count=active_count,
         reserve_count=reserve_count,
+        archived_count=archived_count,
         deleted_count=deleted_count,
     )
 
@@ -1093,11 +1111,18 @@ def edit_home_photo(photo_id):
     form = HomePagePhotoEditForm(obj=photo)
 
     if form.validate_on_submit():
+        if photo.is_archived and form.is_active.data:
+            flash(
+                "Archived photographs cannot be activated. Please unarchive this photograph in the Central Media Library first.",
+                "error",
+            )
+            return render_template("admin/home_photos/form.html", form=form, photo=photo), 400
+
         photo.title = form.title.data.strip() if form.title.data else None
         photo.alt_text = form.alt_text.data.strip()
         photo.caption = form.caption.data.strip() if form.caption.data else None
         photo.display_order = form.display_order.data
-        photo.is_active = form.is_active.data
+        photo.is_active = False if photo.is_archived else form.is_active.data
         photo.updated_at = datetime.now(timezone.utc)
         db.session.commit()
 
@@ -1118,6 +1143,13 @@ def edit_home_photo(photo_id):
 def toggle_home_photo(photo_id):
     """Toggle active status of a hero background photo."""
     photo = db.get_or_404(HomePagePhoto, photo_id)
+    if photo.is_archived:
+        flash(
+            f"Cannot activate archived photo '{photo.title or photo.alt_text}'. Please unarchive it in the Central Media Library first.",
+            "error",
+        )
+        return redirect(url_for("admin.list_home_photos"))
+
     photo.is_active = not photo.is_active
     photo.updated_at = datetime.now(timezone.utc)
     db.session.commit()
@@ -1139,7 +1171,7 @@ def delete_home_photo(photo_id):
     """Delete a hero background photo and record tombstone with auto-replenish."""
     photo = db.get_or_404(HomePagePhoto, photo_id)
     photo_title = photo.title or photo.alt_text
-    was_active = photo.is_active
+    was_active = photo.is_active and not photo.is_archived
 
     success = delete_home_page_photo_safely(
         photo.id,
@@ -1153,10 +1185,10 @@ def delete_home_photo(photo_id):
             {"title": photo_title},
         )
         replacement_msg = ""
-        # Auto-replenishment: if the deleted photo was active, promote the next reserve photo
+        # Auto-replenishment: if the deleted photo was active, promote the next non-archived reserve photo
         if was_active:
             standby = (
-                HomePagePhoto.query.filter_by(is_active=False)
+                HomePagePhoto.query.filter_by(is_active=False, is_archived=False)
                 .order_by(HomePagePhoto.display_order.asc(), HomePagePhoto.created_at.asc())
                 .first()
             )
@@ -1171,7 +1203,7 @@ def delete_home_photo(photo_id):
         flash("Could not delete photo.", "error")
 
     status = request.args.get("status") or request.form.get("status")
-    if status and status in ["all", "active", "reserve"]:
+    if status and status in ["all", "active", "reserve", "archived"]:
         return redirect(url_for("admin.list_home_photos", status=status))
 
     return redirect(url_for("admin.list_home_photos"))
@@ -1231,7 +1263,7 @@ def upload_partner_logo():
                 file_storage=form.logo_file.data,
                 name=form.name.data.strip(),
                 alt_text=form.alt_text.data.strip(),
-                website_url=form.website_url.data.strip() if form.website_url.data else None,
+                website_url=validate_external_url(form.website_url.data),
                 display_order=form.display_order.data,
                 is_published=form.is_published.data,
             )
@@ -1261,37 +1293,62 @@ def edit_partner_logo(logo_id):
     form = PartnerLogoEditForm(obj=logo)
 
     if form.validate_on_submit():
+        if logo.is_archived and form.is_published.data:
+            flash(
+                "Archived partner logos cannot be published. Please unarchive this logo in the Central Media Library first.",
+                "error",
+            )
+            return render_template("admin/partner_logos/form.html", form=form, logo=logo), 400
+
+        old_public_id = logo.logo_cloudinary_public_id
+        new_public_id = None
         try:
             if form.logo_file.data:
-                old_public_id = logo.logo_cloudinary_public_id
                 upload_meta = upload_image_to_cloudinary(form.logo_file.data, folder="factbox/partner_logos")
-                logo.logo_cloudinary_public_id = upload_meta["public_id"]
+                new_public_id = upload_meta["public_id"]
+                logo.logo_cloudinary_public_id = new_public_id
                 logo.logo_secure_url = upload_meta["secure_url"]
-                if old_public_id:
-                    delete_image_from_cloudinary(old_public_id)
 
             logo.name = form.name.data.strip()
-            logo.website_url = form.website_url.data.strip() if form.website_url.data else None
+            logo.website_url = validate_external_url(form.website_url.data)
             logo.alt_text = form.alt_text.data.strip()
             logo.display_order = form.display_order.data
-            logo.is_published = form.is_published.data
+            logo.is_published = False if logo.is_archived else form.is_published.data
             logo.updated_at = datetime.now(timezone.utc)
             db.session.commit()
-
-            log_admin_audit(
-                "update_partner_logo",
-                "partner_logo",
-                logo.id,
-                {"name": logo.name, "display_order": logo.display_order, "is_published": logo.is_published},
-            )
-            flash(f"Partner logo '{logo.name}' updated successfully.", "success")
-            return redirect(url_for("admin.list_partner_logos"))
         except MediaValidationError as e:
+            db.session.rollback()
             flash(str(e), "error")
+            return render_template("admin/partner_logos/form.html", form=form, logo=logo)
         except CloudinaryUploadError as e:
+            db.session.rollback()
             flash(f"Media storage service error: {e}", "error")
+            return render_template("admin/partner_logos/form.html", form=form, logo=logo)
         except Exception as e:
+            db.session.rollback()
+            if new_public_id:
+                current_app.logger.error(
+                    "Database commit failed during partner logo edit for '%s'. "
+                    "Rolling back and cleaning up newly uploaded orphan asset '%s'.",
+                    logo.id,
+                    new_public_id,
+                )
+                delete_image_from_cloudinary(new_public_id)
             flash(f"An unexpected error occurred: {e}", "error")
+            return render_template("admin/partner_logos/form.html", form=form, logo=logo)
+
+        # Only after PostgreSQL commit succeeds, safely evaluate the old Cloudinary asset
+        if new_public_id and old_public_id and old_public_id != new_public_id:
+            delete_cloudinary_asset_if_safe(old_public_id, resource_type="image")
+
+        log_admin_audit(
+            "update_partner_logo",
+            "partner_logo",
+            logo.id,
+            {"name": logo.name, "display_order": logo.display_order, "is_published": logo.is_published},
+        )
+        flash(f"Partner logo '{logo.name}' updated successfully.", "success")
+        return redirect(url_for("admin.list_partner_logos"))
 
     return render_template("admin/partner_logos/form.html", form=form, logo=logo)
 
@@ -1301,6 +1358,13 @@ def edit_partner_logo(logo_id):
 def toggle_partner_logo(logo_id):
     """Toggle visibility status of a partner logo."""
     logo = db.get_or_404(PartnerLogo, logo_id)
+    if logo.is_archived:
+        flash(
+            f"Cannot publish archived partner logo '{logo.name}'. Please unarchive it in the Central Media Library first.",
+            "error",
+        )
+        return redirect(url_for("admin.list_partner_logos"))
+
     logo.is_published = not logo.is_published
     logo.updated_at = datetime.now(timezone.utc)
     db.session.commit()
@@ -1833,7 +1897,7 @@ def upload_media_library():
                     file_storage=form.image_file.data,
                     name=title,
                     alt_text=alt_text,
-                    website_url=form.website_url.data.strip() if form.website_url.data else None,
+                    website_url=validate_external_url(form.website_url.data),
                     display_order=display_order,
                     is_published=is_published,
                 )
@@ -1976,7 +2040,7 @@ def edit_media_item(item_type, item_id):
         new_alt = form.alt_text.data.strip() if form.alt_text.data else new_title
         new_caption = form.caption.data.strip() if form.caption.data else None
         new_order = form.display_order.data or 0
-        new_web = form.website_url.data.strip() if form.website_url.data else None
+        new_web = validate_external_url(form.website_url.data)
 
         if item_type == "home_photo":
             item.title = new_title

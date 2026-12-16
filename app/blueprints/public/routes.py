@@ -20,7 +20,7 @@ public_bp = Blueprint("public", __name__)
 def home():
     """Home page displaying hero photo slideshow, featured work, active services, and strategic storytelling video."""
     home_photos = (
-        HomePagePhoto.query.filter_by(is_active=True)
+        HomePagePhoto.query.filter_by(is_active=True, is_archived=False)
         .order_by(HomePagePhoto.display_order.asc(), HomePagePhoto.created_at.desc())
         .all()
     )
@@ -45,7 +45,9 @@ def home():
         .order_by(WebsiteMedia.display_order.asc(), WebsiteMedia.created_at.desc())
         .first()
     )
-    cta_photo = HomePagePhoto.query.filter_by(title="Audiovisual Production Setup").first()
+    cta_photo = HomePagePhoto.query.filter_by(
+        title="Audiovisual Production Setup", is_archived=False
+    ).first()
     return render_template(
         "public/home.html",
         home_photos=home_photos,
@@ -61,9 +63,15 @@ def home():
 @public_bp.route("/about")
 def about():
     """About Us page featuring dedicated documentary showcase photos."""
-    strategy_photo = HomePagePhoto.query.filter_by(title="Media Strategy & Dialogue").first()
-    logistics_photo = HomePagePhoto.query.filter_by(title="Production Field Logistics").first()
-    environmental_photo = HomePagePhoto.query.filter_by(title="Environmental Field Cinematography").first()
+    strategy_photo = HomePagePhoto.query.filter_by(
+        title="Media Strategy & Dialogue", is_archived=False
+    ).first()
+    logistics_photo = HomePagePhoto.query.filter_by(
+        title="Production Field Logistics", is_archived=False
+    ).first()
+    environmental_photo = HomePagePhoto.query.filter_by(
+        title="Environmental Field Cinematography", is_archived=False
+    ).first()
 
     return render_template(
         "public/about.html",
@@ -77,7 +85,7 @@ def about():
 def services():
     """Services page displaying all published consulting services."""
     home_photos = (
-        HomePagePhoto.query.filter_by(is_active=True)
+        HomePagePhoto.query.filter_by(is_active=True, is_archived=False)
         .order_by(HomePagePhoto.display_order.asc(), HomePagePhoto.created_at.desc())
         .all()
     )

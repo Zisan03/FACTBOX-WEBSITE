@@ -75,8 +75,8 @@
      ========================================================================== -->
 <section style="padding: 0; background: var(--color-surface-dark);">
   <div class="flip-project-card flip-spotlight-card">
-    {% if featured_projects and featured_projects[0].images %}
-      <div class="flip-card-bg" style="background-image: url('{{ featured_projects[0].images[0].secure_url }}');"></div>
+    {% if featured_projects and featured_projects[0].active_images %}
+      <div class="flip-card-bg" style="background-image: url('{{ featured_projects[0].active_images[0].secure_url }}');"></div>
     {% else %}
       <div class="flip-card-bg" style="background-image: url('{{ get_showcase_photo(0).secure_url }}'); background-position: center 30%;"></div>
     {% endif %}

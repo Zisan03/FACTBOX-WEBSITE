@@ -124,6 +124,9 @@
           Partner / Client Website URL (Optional)
         </label>
         {{ form.website_url(id="website_url", placeholder="https://example.org", style="width: 100%; padding: 10px 12px; font-size: 14px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); outline: none;") }}
+        {% for error in form.website_url.errors %}
+          <div style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ error }}</div>
+        {% endfor %}
       </div>
 
       <!-- Two-column: Status & Order -->
